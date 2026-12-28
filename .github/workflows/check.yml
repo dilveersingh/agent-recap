@@ -1,17 +1,27 @@
 name: Check
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - run: node test.cjs
-      - run: node build.cjs
-      - run: node test-cli.cjs
-      - run: git diff --exit-code -- index.html
-      - run: test $(wc -c < index.html) -lt 512000
+      - run: python -B pages.py
+      - run: python -B -m unittest discover -s tests
+      - run: git diff --exit-code --stat -- index.html
+      - run: python -c "from pathlib import Path; assert Path('index.html').stat().st_size < 1300000"

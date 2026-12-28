@@ -36,3 +36,34 @@ const {archetype}=require('./usage')
 for(const [late,weekend,streak,name] of [[5,7,10,'Nightwalker'],[4,5,10,'Weekender'],[0,4,10,'Pathfinder'],[0,0,9,'Explorer']]){
  assert.equal(archetype({prompt:10,late,weekend,streak}),name)
 }
+const multi=ledger(),timestamp='2026-02-01T12:00:00'
+for(const file of ['a','b']){
+ const parse=multi.source(file)
+ const feed=r=>parse(JSON.stringify({timestamp,...r}))
+ feed({type:'session.start',data:{sessionId:'gh'}})
+ feed({type:'user.message',id:'1',data:{content:'hello'}})
+ feed({type:'assistant.message',id:'2',data:{toolRequests:[{toolCallId:'x'}]}})
+ feed({type:'session',id:'pi',version:3})
+ feed({type:'message',id:'1',message:{role:'user',content:[{type:'text',text:'hi pi'}]}})
+ feed({type:'message',id:'2',message:{role:'assistant',content:[{type:'toolCall',id:'x'}],usage:{totalTokens:502}}})
+ feed({sessionId:'gm',messages:[{timestamp,type:'user',id:'1',content:[{text:'hi gemini'}]},{timestamp,type:'gemini',id:'2',tokens:{total:30},toolCalls:[{id:'x'}]}]})
+}
+const combined=stats(multi.summary().events,2026)
+assert.deepEqual([combined.prompt,combined.tools,combined.tokens,combined.sessions],[3,3,532,3])
+assert.equal(combined.agents['Copilot CLI'].tokens,0)
+console.log('Copilot, Pi and Gemini session totals verified')
+
+{
+ const history=ledger(),ts='2026-05-12T12:00:00Z'
+ const send=(file,...data)=>{const parse=history.source(file,Date.parse(ts));for(const r of data)parse(JSON.stringify(r))}
+ send('ant',{type:'USER_INPUT',content:'Hello',created_at:ts},{type:'USER_INPUT',source:'system',content:'Ignore',created_at:ts},{type:'PLANNER_RESPONSE',created_at:ts,input_tokens:15,cache_read_tokens:10,output_tokens:5})
+ send('cursor',{role:'user',message:{content:[{text:'Test'}]}},{role:'assistant',usage:{prompt_tokens:10,completion_tokens:3}})
+ send('part',{type:'text',messageID:'msg',sessionID:'session',text:'Two words'})
+ send('msg',{role:'user',id:'msg',sessionID:'session',time:{created:Date.parse(ts)}})
+ send('reply',{role:'assistant',id:'reply',sessionID:'session',time:{created:Date.parse(ts)},tokens:{input:5,output:3,cache:{read:2}}})
+ const {events,invalid}=history.summary()
+ assert.equal(invalid,0)
+ assert.equal(stats(events,2026).prompt,3)
+ assert.equal(stats(events,2026).total,43)
+ assert.equal(events.find(e=>e.agent==='OpenCode'&&e.kind==='prompt').words,2)
+}

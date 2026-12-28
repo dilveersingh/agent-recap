@@ -1,14 +1,23 @@
 async function ingest(files){
  if(busy||recording)return
- let list=Array.from(files).filter(f=>/\.jsonl$/i.test(f.name))
- if(!list.length){notifyUser('Choose .jsonl files or a folder containing them.');$('status').textContent='Choose .jsonl logs. Preview unchanged.';return}
+ let list=Array.from(files).filter(f=>/\.jsonl?$/i.test(f.name))
+ if(!list.length){notifyUser('Choose JSON or JSONL files or a folder containing them.');$('status').textContent='Choose JSON or JSONL logs. Preview unchanged.';return}
  busy=true;controls();$('save').disabled=true
  try{
   const db=ledger()
+  // Read OpenCode parts before their message metadata, regardless of picker order.
+  const part=f=>Number(/(^|\/)part\//.test(f.webkitRelativePath||'')||f.name.startsWith('prt_'))
+  list.sort((a,b)=>part(b)-part(a))
   for(let i=0;i<list.length;i++){
    $('status').textContent='Reading locally · '+(i+1)+' / '+list.length
    if(!$('landing').hidden)notifyUser($('status').textContent)
-   const parse=db.source('file'+i),reader=list[i].stream().pipeThrough(new TextDecoderStream()).getReader()
+   const parse=db.source('file'+i,list[i].lastModified)
+   if(/\.json$/i.test(list[i].name)){
+    if(list[i].size<=64000000)parse(await list[i].text())
+    else throw Error()
+    continue
+   }
+   const reader=list[i].stream().pipeThrough(new TextDecoderStream()).getReader()
    let rest=''
    while(true){
     const {value,done}=await reader.read()

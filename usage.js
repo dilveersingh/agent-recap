@@ -1,16 +1,52 @@
+const providers=[
+ ['Claude Code','.claude/projects'],
+ ['Codex','.codex/sessions'],
+ ['Antigravity','.gemini/antigravity/brain'],
+ ['Cursor','.cursor/projects'],
+ ['Gemini CLI','.gemini/tmp'],
+ ['OpenCode','.local/share/opencode/storage'],
+ ['Copilot CLI','.copilot/session-state'],
+ ['Pi','.pi/agent/sessions']
+]
 function ledger(){
  const events=new Map(),explicit=new Set()
  let invalid=0,duplicate=0
- function source(file){
-  let session=file,child=false,last=0,seq=0
+ const parts=new Map()
+ function source(file,modified){
+  let provider,session=file,child=false,last=0,seq=0
   const starts=new Map()
-  return line=>{
+  function parse(line){
    if(!line.trim())return
    try{
-    const r=JSON.parse(line),p=r.payload||{},d=new Date(r.timestamp)
+    const r=JSON.parse(line),p=r.payload||{}
+    if(r.messageID&&r.sessionID&&['text','tool'].includes(r.type)){
+     const key=r.sessionID+':'+r.messageID
+     if(!parts.has(key))parts.set(key,new Map())
+     parts.get(key).set(r.id||file,r)
+     return
+    }
+    if(r.sessionID&&r.time?.created&&r.role){
+     provider='OpenCode';session=r.sessionID;r.timestamp=r.time.created
+    }else if(['USER_INPUT','PLANNER_RESPONSE'].includes(r.type)){
+     provider='Antigravity';r.timestamp=r.created_at
+    }else if(!r.type&&['user','assistant'].includes(r.role||r.message?.role)){
+     provider='Cursor';r.timestamp??=r.created_at??r.createdAt??modified
+    }
+    const d=new Date(r.timestamp)
+    if(r.sessionId&&Array.isArray(r.messages)){
+     session=r.sessionId;provider='Gemini CLI'
+     for(const msg of r.messages)parse(JSON.stringify(msg))
+     return
+    }
+    if(r.sessionId&&(r.projectHash||r.startTime)){provider='Gemini CLI';session=r.sessionId;return}
+    if(r.type==='session'&&r.id&&r.version){provider='Pi';session=r.id;return}
+    if(r.type==='session.start'&&r.data){provider='Copilot CLI';session=r.data.sessionId||file;return}
+    if(['user.message','assistant.message'].includes(r.type)&&r.data)provider='Copilot CLI'
+    if(r.type==='gemini'||(r.type==='user'&&r.content&&!r.message&&r.id))provider='Gemini CLI'
+    if(r.type==='message'&&r.message?.role&&r.id)provider='Pi'
     const codex=['event_msg','session_meta','response_item'].includes(r.type)
     if(r.type==='session_meta'){child=!!(p.parent_thread_id||p.source?.subagent);session=p.id||file;return}
-    const agent=codex?'Codex':'Claude Code',sid=agent+':'+(r.sessionId||session)
+    const agent=provider||(codex?'Codex':'Claude Code'),sid=agent+':'+(r.sessionId||session)
     const add=(kind,n,id,text="",fallback=false)=>{
      if(!r.timestamp||!isFinite(+d)||!Number.isSafeInteger(n)||n<0)throw Error()
      if(!n)return
@@ -20,6 +56,48 @@ function ledger(){
       if(events.get(key).n>=n)return
      }
      events.set(key,{d,agent,sid,kind,n,child,fallback,words:text.trim().match(/\S+/g)?.length||0,text})
+    }
+    if(provider){
+     const id=r.id&&sid+':'+r.id
+     const prompt=value=>{
+      const text=Array.isArray(value)?value.map(v=>typeof v==='string'?v:v?.text||'').join(' '):value
+      if(typeof text==='string'&&text.trim())add('prompt',1,id,text)
+     }
+     const calls=list=>{for(const [i,t] of (list||[]).entries())add('tools',1,sid+':'+(t.id||t.toolCallId||id+':'+i))}
+     if(provider==='OpenCode'){
+      const list=[...(parts.get(session+':'+r.id)?.values()||[])]
+      if(r.role==='user')add('prompt',1,id,r.text||list.filter(v=>v.type==='text').map(v=>v.text).join(' '))
+      if(r.role==='assistant'){
+       const u=r.tokens||{}
+       add('tokens',(u.input||0)+(u.output||0)+(u.reasoning||0)+(u.cache?.read||0)+(u.cache?.write||0),id)
+       calls(list.filter(v=>v.type==='tool'))
+      }
+     }else if(provider==='Antigravity'){
+      if(r.type==='USER_INPUT'&&!/system|subagent/i.test(r.source))prompt(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/.exec(r.content)?.[1]??r.content)
+      if(r.type==='PLANNER_RESPONSE'){
+       const input=+r.input_tokens||0,cache=+r.cache_read_tokens||0
+       add('tokens',input+(input<cache?cache:0)+(+r.output_tokens||0),id)
+       calls(r.tool_calls)
+      }
+     }else if(provider==='Cursor'){
+      const m=r.message||r,role=r.role||m.role,u=m.usage||r.usage||{}
+      if(role==='user')prompt(m.content)
+      if(role==='assistant'){
+       calls(m.tool_calls||(Array.isArray(m.content)?m.content.filter(t=>['tool_use','tool_call'].includes(t.type)):[]))
+       add('tokens',(u.input_tokens??u.prompt_tokens??0)+(u.output_tokens??u.completion_tokens??0)+(u.cache_read_input_tokens||0)+(u.cache_creation_input_tokens||0),id)
+      }
+     }else if(provider==='Gemini CLI'){
+      if(r.type==='user')prompt(r.content)
+      if(r.type==='gemini'){calls(r.toolCalls);if(r.tokens?.total!=null)add('tokens',r.tokens.total,id)}
+     }else if(provider==='Pi'&&r.type==='message'){
+      const m=r.message
+      if(m.role==='user')prompt(m.content)
+      if(m.role==='assistant'){calls(m.content?.filter(t=>t.type==='toolCall'));if(m.usage?.totalTokens!=null)add('tokens',m.usage.totalTokens,id)}
+     }else if(provider==='Copilot CLI'){
+      if(r.type==='user.message'&&!r.data.parentToolCallId)prompt(r.data.content)
+      if(r.type==='assistant.message')calls(r.data.toolRequests)
+     }
+     return
     }
     if(r.type==='event_msg'){
      if(p.type==='user_message'&&!child){explicit.add(sid);add('prompt',1,null,p.message||'')}
@@ -54,17 +132,18 @@ function ledger(){
     }else if(r.type==='system'&&r.subtype==='turn_duration')add('time',r.durationMs)
    }catch{invalid++}
   }
+  return parse
  }
  return {source,summary:()=>({events:[...events.values()].filter(e=>!e.fallback||!explicit.has(e.sid)),invalid,duplicate})}
 }
 const empty=()=>({time:0,tokens:0,prompt:0,tools:0,turns:0})
 function stats(events,year,month=-1){
- const days=new Map(),sessions=new Set(),hours=Array(24).fill(0),months=Array.from({length:12},empty),agents={'Codex':empty(),'Claude Code':empty()},s=empty()
+ const days=new Map(),sessions=new Set(),hours=Array(24).fill(0),months=Array.from({length:12},empty),agents={},s=empty()
  let weekend=0,late=0,longest=0,childTime=0,quote="",intervals=[],children=new Set()
  for(const {d,agent,sid,kind,n,child,words,text} of events){
   if(d.getFullYear()!==year||(month>=0&&d.getMonth()!==month))continue
   const day=Date.UTC(year,d.getMonth(),d.getDate())/86400000
-  sessions.add(sid)
+  agents[agent]??=empty();sessions.add(sid)
   if(child)children.add(sid)
   if(kind==='time'){if(child)childTime+=n;else intervals.push([+d-n,+d])}
   if(kind==='prompt'&&words>longest){longest=words;quote=text}
@@ -93,5 +172,9 @@ function stats(events,year,month=-1){
  ranked.sort((a,b)=>b[1].prompt-a[1].prompt)
  return {...s,history,marathon,childTime,children:children.size,longest,quote,total:s.tokens,days:days.size,active:ranked.length,sessions:sessions.size,streak,peak:hours.indexOf(Math.max(...hours)),months,hours,agents,ranked,weekend,late,average:ranked.length?s.prompt/ranked.length:0}
 }
-function archetype(s){return s.late>s.prompt*.4?'Nightwalker':s.weekend>s.prompt*.4?'Weekender':s.streak>=10?'Pathfinder':'Explorer'}
-if(typeof module!=='undefined')module.exports={ledger,stats,archetype}
+function archetype(s){return s.late>s.prompt*.4?'Nightwalker':s.weekend>s.prompt*.4?'Weekender':s.streak>=10?'Pathfinder':
+ s.prompt&&s.hours?.slice(5,9).reduce((a,b)=>a+b,0)>s.prompt*.4?'Sunrise':
+ Object.keys(s.agents||{}).length>=3?'Conductor':
+ s.marathon?.span>=7200000?'Voyager':
+ s.prompt>=10&&s.tools/s.prompt>=8?'Tinkerer':'Explorer'}
+if(typeof module!=='undefined')module.exports={providers,ledger,stats,archetype}

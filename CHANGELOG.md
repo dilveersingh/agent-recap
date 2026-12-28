@@ -1,9 +1,12 @@
-# Afterglow 0.1.0
+# Agent Recap · 2026 edition
 
-First public release candidate.
+- Added native launcher tests on Windows, macOS and Linux.
+- Expanded manual import to eight agents and linked offline recaps to the homepage.
 
-- Offline Codex and Claude Code imports with optional combined Node runner
-- Up to twelve animated chapters and a private stats view
-- Four illustrated archetypes with independent motion
-- PNG, portrait video and optional local audio
-- Synthetic gallery and cross-platform folder instructions
+- Added developer duels, fingerprint art, agent and character evolution, concurrent session replay, an anonymous project map and narrated trailers.
+
+- Added the 22-agent Python scanner, local launcher and standalone archive.
+- Added eight animated archetypes, Coding Twin comparisons and contour animation.
+- Added the original 60-second score, offline playback and video export.
+- Removed the public submission flow and retired the Node scanner.
+- Added Windows regression checks, privacy fixtures and browser layout tests.

@@ -5,27 +5,44 @@ const duration=n=>n>=3600000?(n/3600000).toFixed(1)+' hours':n>=60000?(n/60000).
 const hour=h=>((h+11)%12+1)+(h<12?' AM':' PM')
 const tabs=[...document.querySelectorAll('nav button')]
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
-const snapshot=null
+const scanner=null
+const snapshot=scanner
+function scannedEvents(){
+ return scanner.rows.map(([a,time,id,k,n,words])=>({
+  scanned:true,project:scanner.projects?.[a]?.[id]||0,d:new Date(time),agent:scanner.names[a],sid:a+'-'+id,
+  kind:['time','prompt','tokens','tools'][k],n,words
+ }))
+}
 function start(){
  if(!snapshot)return sample()
- data=null;demo=false
- $('year').replaceChildren(...Object.keys(snapshot).reverse().map(y=>new Option(y,y)))
- $('period').value=-1;$('status').textContent='Private snapshot   ·   Codex   /   Local time at import'
- rebuild()
+ show({events:scannedEvents(),duplicate:0,invalid:0},false)
+ $('status').textContent='Private report · '+scanner.names.length+(scanner.names.length===1?' agent':' agents')+' · Estimated activity time'
 }
 let s,periodLabel,cards=[],data,demo,page=0,mode=0,playing=!reduced,busy=false,recording=false,elapsed=0,stamp=0,progress=[]
-const music=new Audio()
-music.loop=true
-$('addTrack').onclick=()=>$('sound').click()
-music.addEventListener('loadedmetadata',()=>{$('trackState').textContent='Local track · '+Math.round(music.duration)+' sec · loops with playback';$('addTrack').textContent='Remove soundtrack'})
-music.onerror=()=>{if(music.src){$('sound').click();notifyUser('Choose an audio file supported by your browser.')}}
-function sync(){
- if(!music.src)return
- music.pause()
- if($("landing").hidden&&!mode&&playing){music.currentTime=(page*5+elapsed/1000)/(music.duration||60)%1*(music.duration||60);music.play().catch(()=>{})}
+const music=$('score'),original=music.src
+let custom=false
+playing=false
+music.loop=false
+function soundLabels(){
+ $('sound').textContent=music.muted?'♫ Sound off':'♫ Sound on'
+ $('addTrack').textContent=custom?'Restore original score':'Choose your own music'
+ $('trackState').textContent=music.muted?'Muted · silent export':custom?'Local track':'Agent Recap · Original score · 60 sec'
 }
-$('audio').onchange=()=>{const f=$('audio').files[0];if(f){music.src=URL.createObjectURL(f);music.onloadedmetadata=sync;$('sound').textContent='Remove music'}}
-$('sound').onclick=()=>{if(!music.src)return $('audio').click();music.pause();URL.revokeObjectURL(music.src);music.removeAttribute('src');$('trackState').textContent='Silent · select a local track.';$('addTrack').textContent='♫ Choose soundtrack';$('audio').value='';$('sound').textContent='＋ Music'}
+function sync(){
+ music.pause()
+ if($('landing').hidden&&!mode&&playing){
+  music.currentTime=(page*5+elapsed/1000)%(music.duration||60)
+  music.play().catch(err=>{if(err.name!=='AbortError'&&playing)notifyUser('Audio paused. Press pause and play to resume sound.')})
+ }
+}
+$('addTrack').onclick=()=>{
+ if(!custom)return $('audio').click()
+ URL.revokeObjectURL(music.src);music.loop=false;music.src=original;custom=false;$('audio').value='';soundLabels()
+}
+$('audio').onchange=()=>{const f=$('audio').files[0];if(f){custom=true;music.loop=true;music.src=URL.createObjectURL(f);music.muted=false;soundLabels()}}
+$('sound').onclick=()=>{music.muted=!music.muted;soundLabels();if(mode!==2)sync();else if(music.muted)cancelVoice()}
+$('begin').onclick=()=>{if(!playing)pause()}
+soundLabels()
 months.forEach((m,i)=>$('period').add(new Option(m,i)))
 function sample(){
  let seed=71,events=[]
@@ -36,7 +53,7 @@ function sample(){
   for(let j=0;j<count;j++){
    const h=Math.floor((rand()*7+rand()*7+14)%24)
    const agent=rand()<.62?'Codex':'Claude Code'
-   const e={d:new Date(2026,0,i+1,h,Math.floor(rand()*60)),agent,sid:agent+i+'-'+Math.floor(j/45)}
+   const e={project:1+i%11,d:new Date(2026,0,i+1,h,Math.floor(rand()*60)),agent,sid:agent+i+'-'+Math.floor(j/45)}
    for(const [kind,n] of Object.entries({prompt:1,time:Math.floor(9000+rand()*123000),tools:Math.floor(1+rand()*6),tokens:Math.floor(500+rand()*16300)}))events.push({...e,kind,n,words:kind==="prompt"?1+j*3:0})
   }
  }
@@ -58,8 +75,11 @@ function show(result,isDemo){
  rebuild()
 }
 function rebuild(){
+ stopScene()
  const y=+$('year').value,m=+$('period').value
- s=data?stats(data,y,m):snapshot[y][m+1]
+ s=stats(data,y,m)
+ const estimate=!!scanner&&data[0]?.scanned===true
+ s.estimate=estimate
  periodLabel=(m<0?'':months[m].toUpperCase()+' ')+y
  cards=[]
  const add=(k,tag,head,tail,lines,foot)=>cards.push({k,tag,head,tail,lines,foot})
@@ -71,29 +91,30 @@ function rebuild(){
  const runtime=n=>n>=3600000?Math.floor(n/3600000)+'h '+Math.floor(n/60000%60)+'m':duration(n)
  add(0,'PROLOGUE',night?'Past':'Into',night?'midnight.':'orbit.',s.days?[count+' prompts. '+s.active+' prompt days.',range+'.']:['No activity here.','Try another period.'],s.days?'YOUR AGENT DIARY':'EMPTY PERIOD')
  if(p)add(1,'YOUR TEMPO',String(avg),'a day.',['Your average on days you prompted.',date(p[0])+' led with '+p[1].prompt+' prompts.'],count+' PROMPTS  /  '+s.active+' DAYS')
- if(s.time)add(2,'TURN TIME',runtime(s.time),'in motion.',[fmt(s.turns)+' timed turns across your agents.',Math.round(s.time/s.turns/1000)+' seconds each on average.'],'PARALLEL TURNS COUNT SEPARATELY')
+ if(s.time)add(2,estimate?'AGENT ACTIVITY':'TURN TIME',runtime(s.time),'in motion.',[fmt(s.turns)+(estimate?' estimated activity bursts.':' timed turns across your agents.'),Math.round(s.time/s.turns/1000)+' seconds each on average.'],estimate?'ESTIMATE  /  PARALLEL SESSIONS ADD UP':'PARALLEL TURNS COUNT SEPARATELY')
  if(p)add(3,'BODY CLOCK',hour(s.peak),'peak hour.',[s.hours[s.peak]+' prompts in that hour of the day.',ratio+'% arrived between 10 PM and 5 AM.'],'LOCAL TIME  /  24 HOURS')
  const r=s.marathon
- if(r)add(8,'THE MARATHON',runtime(r.span),'one stretch.',[r.start+' – '+r.end+'.',r.count+' timed turns, with breaks up to 30 min.'],'ELAPSED TIME  /  MAIN THREADS')
+ if(r)add(8,'THE MARATHON',runtime(r.span),'one stretch.',[r.start+' – '+r.end+'.',r.count+(estimate?' bursts, with breaks up to 30 min.':' timed turns, with breaks up to 30 min.')],estimate?'ESTIMATED SPAN  /  ALL SESSIONS':'ELAPSED TIME  /  MAIN THREADS')
  if(s.longest)add(9,'THE BIG ASK',fmt(s.longest),'words.',['Your longest prompt would take about',Math.max(1,Math.round(s.longest/3.3))+' seconds to read at 200 words a minute.'],'ONE PROMPT  /  TEXT STAYS PRIVATE')
  if(s.tools)add(4,'BACKSTAGE',fmt(s.tools),'tool calls.',[p?(s.tools/s.prompt).toFixed(1)+' calls per prompt across your logs.':'All recorded tool requests.',s.children?s.children+' child sessions recorded activity.':s.sessions+' sessions recorded activity.'],'TOTAL REQUESTS  /  ALL AGENTS')
  if(p)add(5,'YOUR STREAK',String(s.streak),s.streak===1?'day.':'days running.',['Your longest unbroken prompt streak.',s.weekend+' prompts fell on weekends.'],range.toUpperCase())
  if(H.length>1)add(10,'EVOLUTION',H[0][1]+' → '+H.at(-1)[1],'prompts.',[date(H[0][0])+' to '+date(H.at(-1)[0])+'.','Your first and last prompt days.'],'EACH BAR IS A PROMPT DAY')
  if(s.tokens)add(6,'SCALE',compact(s.tokens),'tokens.',[fmt(s.tokens)+' recorded across '+s.sessions+' sessions.','Includes cached context and repeated input.'],'REPORTED VOLUME  /  ALL AGENTS')
  if(p)add(11,'SIGNATURE','Your','orbit.',[s.active+' prompt days. '+(3+s.active%9)+' petals.','Your peak hour sets its angle.'],'GENERATED FROM YOUR ACTIVITY')
- if(s.days)add(7,'COLLECTIBLE','The',who,[count+' prompts   /   '+s.active+' prompt days', (s.time?runtime(s.time)+' in turns   /   ':'')+fmt(s.tools)+' tool calls'],compact(s.tokens)+' TOKENS  /  '+periodLabel)
+ if(s.days)add(7,'COLLECTIBLE','The',who,[count+' prompts   /   '+s.active+' prompt days', (s.time?runtime(s.time)+(estimate?' estimated   /   ':' in turns   /   '):'')+fmt(s.tools)+' tool calls'],(s.tokens?compact(s.tokens)+' TOKENS  /  ':'')+periodLabel)
  $('chapter').replaceChildren(...cards.map((v,i)=>new Option(v.tag,i)))
  $('track').replaceChildren()
  progress=cards.map((v,i)=>{const b=document.createElement('button');b.setAttribute('aria-label',v.tag);b.innerHTML='<i><b></b></i>';b.onclick=()=>jump(i);$('track').append(b);return b.querySelector('b')})
- details();jump(0);$('chapter').value=cards.length-1;controls()
+ details();renderTwin();jump(0);if(mode===2)openScene();$('chapter').value=cards.length-1;controls()
 }
 function details(){
- const metrics=[[fmt(s.prompt),'Prompts'],[s.average.toFixed(1),'Per prompt day'],[s.time?duration(s.time):'—','Timed turns'],[compact(s.tokens),'Tokens'],[fmt(s.sessions),'Sessions'],[fmt(s.tools),'Tool calls'],[s.streak,'Longest streak'],[s.days,'Active days']]
+ const metrics=[[fmt(s.prompt),'Prompts'],[s.average.toFixed(1),'Per prompt day'],[s.time?duration(s.time):'—',s.estimate?'Estimated activity':'Timed turns'],[compact(s.tokens),'Tokens'],[fmt(s.sessions),'Sessions'],[fmt(s.tools),'Tool calls'],[s.streak,'Longest streak'],[s.days,'Active days']]
  const table=(labels,rows)=>'<div class="scroll"><table><tr>'+labels.map(l=>'<th>'+l+'</th>').join('')+'</tr>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</table></div>'
  const values=v=>[fmt(v.prompt),fmt(v.tokens),fmt(v.tools),v.time?duration(v.time):'—']
- const cols=['Prompts','Tokens','Calls','Turn time']
- $('details').innerHTML='<small>PRIVATE VIEW  /  '+periodLabel+'</small><h1>Behind the story.</h1><div class="grid">'+metrics.map(([n,l])=>'<div class="metric"><small>'+l+'</small><b>'+n+'</b></div>').join('')+'</div><h2>When you prompted</h2><div class="graph">'+s.hours.map((v,i)=>'<div title="'+hour(i)+' · '+v+' prompts" style="height:'+Math.max(1,v/Math.max(1,...s.hours)*100)+'%"></div>').join('')+'</div><div class="row" style="justify-content:space-between"><small>12 AM</small><small>6 AM</small><small>Noon</small><small>6 PM</small><small>11 PM</small></div><h2>Agent mix</h2>'+table(['Agent',...cols],Object.entries(s.agents).map(([a,v])=>[a,...values(v)]))+'<h2>Prompt days by volume</h2>'+table(['Date',...cols],s.ranked.map(([d,v])=>[date(d),...values(v)]))+'<h2>Monthly totals</h2>'+table(['Month',...cols],s.months.map((v,i)=>[months[i],...values(v)]).filter(r=>r.slice(1).some(x=>x!=='0'&&x!=='—')))+'<details><summary>How these numbers work</summary><p>Prompts are Codex user_message events, falling back to main-session user input records when absent, or Claude user text records excluding recognized tool results and metadata. Automated messages can look like prompts. Average and streak use only local calendar days with prompts. Other active days include any counted event.</p><p>Time sums Codex completed turn duration_ms or matched start to completion, and Claude turn_duration durationMs. Parallel turns overlap. Missing durations are excluded. This is recorded wall time, including waits, not CPU time or time at the keyboard. Turns are assigned to their completion day.</p><p>Codex counts increases in session token totals. Claude counts input, output and cache creation and reads by message and request. Use complete logs in chronological order. Forks, missing files and schema differences can skew all figures. An empty count means none observed. Artwork is illustrative.</p></details>'
+ const cols=['Prompts','Tokens','Calls',s.estimate?'Est. time':'Turn time']
+ $('details').innerHTML='<small>PRIVATE VIEW  /  '+periodLabel+'</small><h1>Behind the story.</h1><div class="grid">'+metrics.map(([n,l])=>'<div class="metric"><small>'+l+'</small><b>'+n+'</b></div>').join('')+'</div><h2>When you prompted</h2><div class="graph">'+s.hours.map((v,i)=>'<div title="'+hour(i)+' · '+v+' prompts" style="height:'+Math.max(1,v/Math.max(1,...s.hours)*100)+'%"></div>').join('')+'</div><div class="row" style="justify-content:space-between"><small>12 AM</small><small>6 AM</small><small>Noon</small><small>6 PM</small><small>11 PM</small></div><h2>Agent mix</h2>'+table(['Agent',...cols],Object.entries(s.agents).map(([a,v])=>[a,...values(v)]))+'<h2>Prompt days by volume</h2>'+table(['Date',...cols],s.ranked.map(([d,v])=>[date(d),...values(v)]))+'<h2>Monthly totals</h2>'+table(['Month',...cols],s.months.map((v,i)=>[months[i],...values(v)]).filter(r=>r.slice(1).some(x=>x!=='0'&&x!=='—')))+'<details><summary>How these numbers work</summary><p>Prompts are Codex user_message events, falling back to main-session user input records when absent, or Claude user text records excluding recognized tool results and metadata. Gemini CLI and Pi use user messages, tool calls and reported token totals. Copilot CLI counts user messages and tool requests only. Automated messages can look like prompts. Average and streak use only local calendar days with prompts. Other active days include any counted event.</p><p>Time sums Codex completed turn duration_ms or matched start to completion, and Claude turn_duration durationMs. Parallel turns overlap. Missing durations are excluded. This is recorded wall time, including waits, not CPU time or time at the keyboard. Turns are assigned to their completion day.</p><p>Codex counts increases in session token totals. Claude counts input, output and cache creation and reads by message and request. Use complete logs in chronological order. Forks, missing files and schema differences can skew all figures. An empty count means none observed. Artwork is illustrative.</p></details>'
  $('details').insertAdjacentHTML('beforeend','<h2>Inside the sessions</h2><p>'+s.children+' active child sessions · '+(s.childTime?duration(s.childTime):'0 min')+' in delegated turns. Tool, token and time totals include child sessions. Prompt counts exclude their instructions.</p><p>'+(s.marathon?'Longest stretch in main threads including pauses up to 30 minutes — '+s.marathon.start+' to '+s.marathon.end+' ('+duration(s.marathon.span)+').':'')+'</p><p>Longest prompt by word count · '+(s.longest||'unavailable')+'</p>')
+ if(s.estimate){scannerNotes();return}
  if(s.quote){const d=document.createElement('details');d.innerHTML='<summary>Reveal private prompt on this screen</summary><p style="white-space:pre-wrap;overflow-wrap:anywhere"></p>';d.lastChild.textContent=s.quote;$('details').append(d)}
  else if(!demo)$('details').insertAdjacentHTML('beforeend','<p>Prompt text is omitted from snapshots. Import the source logs to reveal it here.</p>')
 }
@@ -101,8 +122,8 @@ function controls(){
  for(const e of document.querySelectorAll('button,select,input'))e.disabled=recording||busy
  $('save').disabled=$('video').disabled=busy||recording||!s.days
 }
-function jump(n){
- page=(n+cards.length)%cards.length;elapsed=0;sync()
+function jump(n,continuous=false){
+ page=(n+cards.length)%cards.length;elapsed=0;if(!continuous)sync()
  $('caption').textContent=(page+1)+' / '+cards.length+' · '+cards[page].tag
  $('film').setAttribute('aria-label',[cards[page].head,cards[page].tail,...cards[page].lines].join(' '))
 }
@@ -116,18 +137,21 @@ function resize(){
  if(cards.length)draw(c,cards[page],clock/1000,1)
 }
 function view(i){
- mode=i;sync();tabs.forEach((t,j)=>{t.classList.toggle('on',i===j);$(['story','details','studio'][j]).hidden=i!==j})
+ stopScene()
+ mode=i;sync();tabs.forEach((t,j)=>{t.classList.toggle('on',i===j);$(['story','details','explore','studio'][j]).hidden=i!==j})
  if(i!==1)document.querySelectorAll('#details details').forEach(x=>x.open=false)
  if(i===0)resize()
- if(i===2){$('chapter').value=page===0?cards.length-1:page;$('note').textContent=''}
+ if(i===2)openScene()
+ if(i===3){$('chapter').value=page===0?cards.length-1:page;$('note').textContent=''}
 }
 tabs.forEach((t,i)=>t.onclick=()=>view(i))
-function pause(){if(elapsed>=5000&&!playing)jump(0);playing=!playing;sync();$('play').textContent=playing?'Pause':'Play'}
+function pause(){$('begin').hidden=true;if(elapsed>=5000&&!playing)jump(0);playing=!playing;sync();$('play').textContent=playing?'Pause':'Play'}
 $('play').onclick=pause
 $('prev').onclick=()=>jump(page-1)
 $('next').onclick=$('film').onclick=()=>jump(page+1)
-$('import').onclick=()=>{$('dialog').showModal();if(playing)pause()}
+$('import').onclick=()=>{if(mode===2)stopScene();$('dialog').showModal();if(playing)pause()}
 $('close').onclick=()=>$('dialog').close()
+$('dialog').onclose=()=>{if(mode===2)openScene()}
 for(const id of ['load','folder'])$(id).addEventListener('click',()=>$('dialog').close())
 $('year').onchange=$('period').onchange=rebuild
 $('clear').onclick=start
@@ -141,13 +165,17 @@ function frame(now){
  requestAnimationFrame(frame)
  if(now-stamp<32)return
  const dt=Math.min(300,now-stamp);stamp=now
+
  if(!$("landing").hidden){animateHome(now);return}
  if(mode===0){
-  if(playing){elapsed+=dt;clock+=dt}
-  if(elapsed>=5000){if(page===cards.length-1)pause();else jump(page+1)}
+  if(playing){
+   elapsed+=dt;clock+=dt
+   if(!custom&&!music.paused&&!music.seeking&&music.currentTime*1000>=page*5000)elapsed=music.currentTime*1000-page*5000
+  }
+  if(elapsed>=5000&&playing){if(page===cards.length-1)pause();else jump(page+1,true)}
   progress.forEach((b,i)=>b.style.width=(i<page?100:i===page?100*elapsed/5000:0)+'%')
   draw($('film'),cards[page],elapsed/1000,playing?1-Math.pow(1-Math.min(1,elapsed/880),3):1)
- }else if(mode===2&&!recording){
+ }else if(mode===3&&!recording){
   if(!reduced)clock+=dt
   poster(clock/1000)
  }
@@ -158,7 +186,7 @@ function poster(t){
  draw(el,cards[+$('chapter').value],t,1,$('private').checked)
 }
 function save(url,ext){
- const a=document.createElement('a');a.href=url;a.download='Afterglow-'+periodLabel+'-'+(+$('chapter').value+1)+(demo?'-demo':'')+'.'+ext;a.click()
+ const a=document.createElement('a');a.href=url;a.download='Agent-Recap-'+periodLabel+'-'+(+$('chapter').value+1)+(demo?'-demo':'')+'.'+ext;a.click()
 }
 $('save').onclick=()=>{poster(clock/1000);save($('poster').toDataURL(),'png')}
 $('video').onclick=async()=>{
@@ -167,7 +195,7 @@ $('video').onclick=async()=>{
   const type=['video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))
   if(!type)throw Error()
   recording=true;controls();poster(0);stream=$('poster').captureStream(30)
-  if(music.src){music.currentTime=$('reel').checked?0:(+$('chapter').value*5)%music.duration;await music.play();const track=music.captureStream().getAudioTracks()[0];if(!track)throw Error();stream.addTrack(track.clone())}
+  if(!music.muted){music.loop=custom||!$('reel').checked;music.currentTime=$('reel').checked?0:(+$('chapter').value*5)%music.duration;await music.play();const track=music.captureStream().getAudioTracks()[0];if(!track)throw Error();stream.addTrack(track.clone())}
   const rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:6000000}),chunks=[]
   const finished=new Promise((resolve,reject)=>{rec.ondataavailable=e=>chunks.push(e.data);rec.onstop=resolve;rec.onerror=reject})
   rec.start();const start=performance.now(),all=$('reel').checked,length=all?cards.length*5:6
@@ -177,6 +205,6 @@ $('video').onclick=async()=>{
   const url=URL.createObjectURL(blob);save(url,type.includes('mp4')?'mp4':'webm');setTimeout(()=>URL.revokeObjectURL(url),30000)
   note.textContent='Video saved'
  }catch{note.textContent='Video export unavailable here. Try Chrome or save PNG.'}
- finally{music.pause();stream?.getTracks().forEach(t=>t.stop());recording=false;controls()}
+ finally{music.pause();music.loop=custom;stream?.getTracks().forEach(t=>t.stop());recording=false;controls()}
 }
-function boot(){start();resize();$('play').textContent=playing?'Pause':'Play';requestAnimationFrame(frame)}
+function boot(){if(scanner){$('dialog').querySelector('h2').textContent='Refresh your recap.'}start();$('begin').hidden=!snapshot;resize();$('play').textContent=playing?'Pause':'Play';requestAnimationFrame(frame)}

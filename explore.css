@@ -1,0 +1,36 @@
+#choices{display:flex;gap:7px;flex-wrap:wrap;margin:4px 0 20px}
+#choices button{font-size:13px;padding:8px 14px}
+#choices button[aria-pressed=true]{background:#dcff69;color:#15111a}
+#scene{margin-bottom:24px;min-width:0}
+#scene h1{font:560 clamp(33px,4vw,65px)/1 DM;letter-spacing:-.06em;margin:12px 0}
+#scene i{font:normal 1.15em Ink;color:#ffad88;letter-spacing:-.025em}
+#scene small{color:#d7ff79}
+#scene p{max-width:750px;line-height:1.6}
+#scene input:not([type=range]){font:14px monospace;background:#141217;color:white;border-radius:12px;border:1px solid #fff3;padding:12px;width:min(100%,380px);min-width:0}
+#scene input[type=range]{width:min(100%,440px)}
+#scene button,#scene select{max-width:100%}
+#scene .row{margin:14px 0}
+#scene .stage{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(260px,1fr);align-items:center;gap:clamp(18px,4vw,50px);background:linear-gradient(120deg,#211a32,#151318);padding:clamp(16px,2.75vw,40px);border-radius:24px;margin-top:18px}
+.stage>div{min-width:0}
+#scene canvas{border:none}
+#scene output{display:block;color:#fcbb99;font-weight:550;font-size:18px}
+#scene .cinema{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:center}
+#scene .cinema canvas{grid-column:1/-1;max-height:64vh;object-fit:contain;background:#090810}
+#scene .duel{background:linear-gradient(110deg,#301e42,#17131d 44%,#193131);border:1px solid #ffffff16;border-radius:24px;padding:clamp(16px,3vw,40px);margin-top:14px}
+.duel .sides,.duel .round{display:grid;grid-template-columns:1fr minmax(85px,23%) 1fr;align-items:center;text-align:center;gap:12px}
+.duel .sides{font-size:clamp(17px,2vw,32px);letter-spacing:-.035em}
+.duel .sides canvas{width:min(52%,170px);margin:0 auto 10px;aspect-ratio:1}
+.duel .sides b{display:block;font:normal clamp(30px,5vw,78px) Ink;letter-spacing:0;color:#deff6b}
+.duel .round{padding:14px 0;border-top:1px solid #fff2;font-size:clamp(15px,2vw,26px)}
+.duel .round strong{font-size:14px;font-weight:500;color:#e5dcf4}
+.duel .round em{display:block;height:7px;margin:7px 0 0 auto;background:#fa9879;border-radius:20px}
+.duel .round div:last-child em{margin-left:0;background:#85ebce}
+.duel .round .win{color:#ddff78}
+.duel .sides{padding-bottom:22px}
+#scene .duel output{text-align:center;font-size:clamp(20px,2.8vw,40px);letter-spacing:-.035em;margin-top:16px;color:#fff5db}
+#scene .fine{font:12px/1.6 monospace;overflow-wrap:anywhere}
+@media(max-width:910px){header{flex-wrap:wrap}header nav{width:100%;order:3}header nav button{flex:1;padding:8px 3px;font-size:13px}#scene .stage,#scene .cinema{grid-template-columns:minmax(0,1fr)}#choices{gap:5px}#choices button{font-size:12px;padding:7px 10px}}
+@media(max-width:450px){#scene .duel{padding:12px}.duel .round strong,header nav button{font-size:11px}.duel .sides canvas{width:85%}.duel .sides,.duel .round{gap:4px}.duel .round{font-size:14px}.duel .sides{font-size:14px}}
+
+
+#scene .stage h2{font-family:DM;font-weight:550;letter-spacing:-.04em;line-height:1.1}

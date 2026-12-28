@@ -11,3 +11,13 @@ My-*
 node_modules/
 .DS_Store
 dist/
+.wrangler/
+agent-recap.pyz
+agent-recap.tar.gz
+music-*.dat
+
+__pycache__/
+*.pyc
+agent-recap-20*/
+agent-recap-20*.html
+recap-20*.json
