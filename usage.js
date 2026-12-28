@@ -1,0 +1,97 @@
+function ledger(){
+ const events=new Map(),explicit=new Set()
+ let invalid=0,duplicate=0
+ function source(file){
+  let session=file,child=false,last=0,seq=0
+  const starts=new Map()
+  return line=>{
+   if(!line.trim())return
+   try{
+    const r=JSON.parse(line),p=r.payload||{},d=new Date(r.timestamp)
+    const codex=['event_msg','session_meta','response_item'].includes(r.type)
+    if(r.type==='session_meta'){child=!!(p.parent_thread_id||p.source?.subagent);session=p.id||file;return}
+    const agent=codex?'Codex':'Claude Code',sid=agent+':'+(r.sessionId||session)
+    const add=(kind,n,id,text="",fallback=false)=>{
+     if(!r.timestamp||!isFinite(+d)||!Number.isSafeInteger(n)||n<0)throw Error()
+     if(!n)return
+     const key=agent+':'+kind+':'+(id||r.uuid||sid+':'+r.timestamp+':'+seq++)
+     if(events.has(key)){
+      duplicate++
+      if(events.get(key).n>=n)return
+     }
+     events.set(key,{d,agent,sid,kind,n,child,fallback,words:text.trim().match(/\S+/g)?.length||0,text})
+    }
+    if(r.type==='event_msg'){
+     if(p.type==='user_message'&&!child){explicit.add(sid);add('prompt',1,null,p.message||'')}
+     if(p.type==='task_started')starts.set(p.turn_id,+d)
+     if(p.type==='task_complete'){
+      const t=starts.get(p.turn_id)
+      starts.delete(p.turn_id)
+      const ms=p.duration_ms??(t!=null?+d-t:null)
+      if(ms!=null)add('time',ms,p.turn_id)
+     }
+     if(p.type==='token_count'&&p.info){
+      const n=p.info.total_token_usage?.total_tokens
+      if(!Number.isSafeInteger(n)||n<0)throw Error()
+      if(n<=last){duplicate++;return}
+      add('tokens',n-last,sid+':'+n);last=n
+     }
+     }else if(!child&&r.type==='response_item'&&p.type==='message'&&p.role==='user'){
+      const text=p.content.filter(x=>x.type==='input_text').map(x=>x.text).join(' ').trim()
+      if(text&&!/^(<([\w_-]+)(\s|>)|# AGENTS\.md)/i.test(text))add('prompt',1,null,text.split('## My request:').pop(),true)
+    }else if(r.type==='response_item'&&['function_call','custom_tool_call'].includes(p.type)){
+     add('tools',1,p.call_id)
+    }else if(r.type==='user'&&!r.isMeta&&!r.isCompactSummary&&!r.toolUseResult){
+     const content=r.message?.content
+     if((typeof content==='string'&&content.trim())||(Array.isArray(content)&&content.some(x=>x.type==='text')&&!content.some(x=>x.type==='tool_result')))add('prompt',1,null,typeof content==='string'?content:content.map(x=>x.text||'').join(' '))
+    }else if(r.type==='assistant'){
+     const msg=r.message||{},u=msg.usage
+     if(Array.isArray(msg.content))for(const item of msg.content)if(item.type==='tool_use')add('tools',1,item.id)
+     if(!u)return
+     const nums=[u.input_tokens,u.output_tokens,u.cache_read_input_tokens??0,u.cache_creation_input_tokens??0]
+     if(!msg.id||!nums.every(v=>Number.isSafeInteger(v)&&v>=0))throw Error()
+     add('tokens',nums.reduce((a,b)=>a+b),msg.id+':'+(r.requestId||''))
+    }else if(r.type==='system'&&r.subtype==='turn_duration')add('time',r.durationMs)
+   }catch{invalid++}
+  }
+ }
+ return {source,summary:()=>({events:[...events.values()].filter(e=>!e.fallback||!explicit.has(e.sid)),invalid,duplicate})}
+}
+const empty=()=>({time:0,tokens:0,prompt:0,tools:0,turns:0})
+function stats(events,year,month=-1){
+ const days=new Map(),sessions=new Set(),hours=Array(24).fill(0),months=Array.from({length:12},empty),agents={'Codex':empty(),'Claude Code':empty()},s=empty()
+ let weekend=0,late=0,longest=0,childTime=0,quote="",intervals=[],children=new Set()
+ for(const {d,agent,sid,kind,n,child,words,text} of events){
+  if(d.getFullYear()!==year||(month>=0&&d.getMonth()!==month))continue
+  const day=Date.UTC(year,d.getMonth(),d.getDate())/86400000
+  sessions.add(sid)
+  if(child)children.add(sid)
+  if(kind==='time'){if(child)childTime+=n;else intervals.push([+d-n,+d])}
+  if(kind==='prompt'&&words>longest){longest=words;quote=text}
+  if(!days.has(day))days.set(day,empty())
+  for(const o of [days.get(day),s,months[d.getMonth()],agents[agent]]){
+   o[kind]+=n;if(kind==='time')o.turns++
+  }
+  if(kind==='prompt'){
+   hours[d.getHours()]+=n
+   if(d.getDay()%6===0)weekend+=n
+   if(d.getHours()>=22||d.getHours()<5)late+=n
+  }
+ }
+ let streak=0,run=0,last=-2
+ const ranked=[...days].filter(x=>x[1].prompt).sort((a,b)=>a[0]-b[0])
+ for(const [day] of ranked){run=day===last+1?run+1:1;last=day;streak=Math.max(streak,run)}
+ const runs=[]
+ for(const [a,b] of intervals.sort((x,y)=>x[0]-y[0])){
+  let r=runs.at(-1)
+  if(!r||a-r.end>1800000){r={start:a,end:b,parts:[]};runs.push(r)}
+  r.end=Math.max(b,r.end);r.parts.push([a,b]);r.span=r.end-r.start
+ }
+ const best=runs.sort((a,b)=>b.span-a.span)[0]
+ const marathon=best&&{span:best.span,count:best.parts.length,start:new Date(best.start).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),end:new Date(best.end).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}),parts:best.parts.map(pair=>pair.map(x=>+((x-best.start)/best.span).toFixed(5)))}
+ const history=ranked.map(([d,v])=>[d,v.prompt])
+ ranked.sort((a,b)=>b[1].prompt-a[1].prompt)
+ return {...s,history,marathon,childTime,children:children.size,longest,quote,total:s.tokens,days:days.size,active:ranked.length,sessions:sessions.size,streak,peak:hours.indexOf(Math.max(...hours)),months,hours,agents,ranked,weekend,late,average:ranked.length?s.prompt/ranked.length:0}
+}
+function archetype(s){return s.late>s.prompt*.4?'Nightwalker':s.weekend>s.prompt*.4?'Weekender':s.streak>=10?'Pathfinder':'Explorer'}
+if(typeof module!=='undefined')module.exports={ledger,stats,archetype}

@@ -1,0 +1,17 @@
+name: Check
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node test.cjs
+      - run: node build.cjs
+      - run: node test-cli.cjs
+      - run: git diff --exit-code -- index.html
+      - run: test $(wc -c < index.html) -lt 512000

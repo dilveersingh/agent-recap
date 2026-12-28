@@ -1,0 +1,13 @@
+*.jsonl
+*.log
+*.wav
+*.mp3
+*.m4a
+*.webm
+*.mp4
+Afterglow-*
+My-*
+.env*
+node_modules/
+.DS_Store
+dist/
