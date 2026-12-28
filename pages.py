@@ -23,6 +23,8 @@ for launch in ("run.sh", "run.ps1"):
     assert text.count("SCANNER_SHA256") == 1
     public[launch] = text.replace("SCANNER_SHA256", digest).encode()
 public["favicon.ico"] = Path("favicon.ico").read_bytes()
+public["social.jpg"] = Path("docs/social.jpg").read_bytes()
+assert html.count(b"https://agentrecap.pages.dev/social.jpg") == 2
 public["_headers"] = b"""/*
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
