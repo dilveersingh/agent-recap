@@ -4,6 +4,7 @@ const names=['Claude Code','Codex','Antigravity','Cursor','Gemini CLI','OpenCode
 const bar=marks.map((file,i)=>'<span><img alt="" width="32" height="32" src="data:image/svg+xml;base64,'+Buffer.from(read('logos/'+file+'.svg')).toString('base64')+'">'+names[i]+'</span>').join('')
 const licenses=['LICENSE-agent-wrapped.txt','LICENSE-icons.txt','OFL-DMSans.txt','OFL-InstrumentSerif.txt'].map(read).join('\n').replaceAll('<','&lt;')
 const html=read('template.html').replace('BRAND_MARKS',()=>bar)
+ .replace('ICON_DATA',Buffer.from(read('favicon.svg')).toString('base64'))
  .replace('SCORE_DATA',fs.readFileSync('score.ogg').toString('base64'))
  .replace('/*LAND*/',()=>read('landing.css')+'\n'+read('explore.css'))
  .replace('SANSFONT',fs.readFileSync('sans.ttf').toString('base64'))

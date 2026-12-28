@@ -22,6 +22,7 @@ for launch in ("run.sh", "run.ps1"):
     text = Path(launch).read_text(encoding="utf8")
     assert text.count("SCANNER_SHA256") == 1
     public[launch] = text.replace("SCANNER_SHA256", digest).encode()
+public["favicon.ico"] = Path("favicon.ico").read_bytes()
 public["_headers"] = b"""/*
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
