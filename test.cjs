@@ -67,3 +67,12 @@ console.log('Copilot, Pi and Gemini session totals verified')
  assert.equal(stats(events,2026).total,43)
  assert.equal(events.find(e=>e.agent==='OpenCode'&&e.kind==='prompt').words,2)
 }
+
+for(const {name,files,expect} of require('./tests/shared-history.json')){
+ const shared=ledger()
+ files.forEach((rows,i)=>{const parse=shared.source('shared'+i);for(const r of rows)parse(JSON.stringify(r))})
+ const {events,invalid}=shared.summary(),v=stats(events,2026)
+ assert.equal(invalid,0,name)
+ assert.deepEqual({prompts:v.prompt,words:events.reduce((n,e)=>n+(e.kind==='prompt'?e.words:0),0),tools:v.tools,tokens:v.tokens,cached:v.cached,sessions:v.sessions},expect,name)
+}
+console.log('Importer matches the scanner on shared histories')

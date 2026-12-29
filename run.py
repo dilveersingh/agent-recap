@@ -47,6 +47,7 @@ def scan(year, selected=None):
             add(ts, sid, 1, 1, len(text.split()))
         for ts, sid, *rest in turns:
             add(ts, sid, 2, sum(rest[4:8]))
+            add(ts, sid, 4, rest[7])  # Cache reads, already part of the total above.
         for ts, sid, *_ in tools:
             add(ts, sid, 3, 1)
         # Keep the dominant project per session as an anonymous orbit number.

@@ -55,13 +55,15 @@ The archive writes a private JSON file and HTML report in Desktop/agent-recap-20
 
 Claude Code, Codex, Antigravity, Cursor, Gemini CLI, OpenCode, Cline, Roo Code, Kilo Code, GitHub Copilot, Amp, Factory Droid, Aider, Pi, Crush, Goose, Qwen Code, Kimi CLI / Code, Windsurf, Zed, Grok Build and Kiro CLI.
 
+Codex guardian reviews are skipped because Codex starts them itself. Prompts typed in desktop clients that drive Claude Code through its SDK are counted. SDK scripts are not.
+
 Coverage depends on local versions, storage paths, retained history and permissions. Windsurf requires plaintext transcript logs. Aider looks in the current repo, common project folders and configured history. Locked or unrecognized files may be skipped. See [the adapter implementations](scripts/adapters) for supported schemas. Only Codex was validated with the developer's real history. Other sources used synthetic fixtures.
 
 ## Privacy and estimates
 
 The Python scanner reads local logs, including read-only SQLite queries, and calculates totals locally. It retains event timing, numeric session groupings, agent names, word lengths and activity counts in the report. No raw prompts, original session IDs, paths or project names are embedded. Never post the report or its JSON. Manual imports permit a private on-screen reveal of the longest prompt. No telemetry.
 
-Scanner activity groups session events separated by at most 20 minutes and adds a two-minute tail. Parallel activity adds up. Time together groups prompts within 30 minutes plus five minutes, falling back to event activity. The browser-only importer instead uses recorded turn durations where available. A marathon joins intervals up to 30 minutes apart. Missing logs, versions, cache reuse and automated messages affect counts.
+Scanner activity groups session events separated by at most 20 minutes and adds a two-minute tail. Parallel activity adds up. Fresh tokens are new input and output. Cached tokens are earlier context read again, shown separately when an agent reports them. Time together groups prompts within 30 minutes plus five minutes, falling back to event activity. The browser-only importer instead uses recorded turn durations where available. A marathon joins intervals up to 30 minutes apart. Missing logs, versions, cache reuse and automated messages affect counts.
 
 **Coding Twin** in Deep dive compares two voluntarily exchanged AR1 codes locally. Each exposes six time-of-day percentages, weekend share, primary and occasional agent IDs. No names or absolute totals. The comparison is illustrative. Treat the codes as personal data.
 
@@ -69,12 +71,12 @@ Scanner activity groups session events separated by at most 20 minutes and adds 
 
 Open **Explore** in the player. The seven views use the selected year or month.
 
-- **Duel** compares two ARD1 codes. Choose a window, copy your code and paste a friend's code. Each code includes prompt count, prompt days, longest streak, tool calls, tokens and a character index. Codes are self-reported. One point per higher count, no points for ties. The built-in replay compares the first and last equal halves of your observed prompt date range and skips the middle date for odd spans.
 - **Fingerprint** draws the hourly prompt distribution with streak and tool-call variations. Freeze and save as a 1200-pixel square PNG.
+- **Characters** recomputes the character for each active month or day.
 - **Agent evolution** replays stacked monthly totals for prompts, tokens or tool requests. Single-month histories switch to days.
 - **Chaos replay** replays timed intervals by local day. The playhead counts each session once, including overlapping turns in one session. Peak simultaneous activity can differ from distinct sessions in a ten-minute bucket.
 - **Universe** maps each scanner session to its most frequent project using an anonymous number. Manual imports and legacy scans lack these groupings.
-- **Characters** recomputes the character for each active month or day.
+- **Duel** compares two ARD1 codes. Choose a window, copy your code and paste a friend's code. Each code includes prompt count, prompt days, longest streak, tool calls, tokens and a character index. Codes are self-reported. One point per higher count, no points for ties. The built-in replay compares the first and last equal halves of your observed prompt date range and skips the middle date for odd spans.
 - **Trailer** uses the selected stats, the original score and local English speech synthesis where available. Otherwise it shows captions. The Share studio reel is a separate export with music.
 
 ## Characters and exports

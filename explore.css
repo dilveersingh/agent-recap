@@ -34,3 +34,19 @@
 
 
 #scene .stage h2{font-family:DM;font-weight:550;letter-spacing:-.04em;line-height:1.1}
+
+.metric span{display:block;font-size:13px;color:#c9bfc4}
+.heat{display:grid;gap:3px;padding-bottom:6px}
+.heat.year{grid-auto-columns:minmax(11px,1fr);grid-template-rows:20px}
+.heat.month{grid-template-columns:repeat(7,1fr);max-width:420px;gap:5px}
+.heat small{font-size:11px;letter-spacing:0;white-space:nowrap;width:0;color:#b9adb2}
+.heat.month small{width:auto;text-align:center}
+.heat i,.heatKey i{aspect-ratio:1;border-radius:3px;background:#2b272d}
+.heat i:hover{outline:2px solid #fff5e7}
+[data-n="1"]{background:#6b2f33!important}[data-n="2"]{background:#a8453f!important}[data-n="3"]{background:#ec7455!important}[data-n="4"]{background:#ffc39c!important}
+.heatKey{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0 28px}
+.heatKey small{display:flex;align-items:center;gap:4px;letter-spacing:0}
+.heatKey i{width:12px}
+#details .scroll+details{margin-top:14px}
+@media(max-width:850px){#which{background:#100e13e6;border-radius:20px;padding:5px 12px}}
+@media(max-width:570px){#landing .mast .repo{display:flex}}

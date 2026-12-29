@@ -1,5 +1,10 @@
 # Agent Recap · 2026 edition
 
+- Counted Claude Code prompts typed in desktop clients such as T3 Code.
+- Left out Codex guardian reviews and attached file lists from sessions, activity and word counts.
+- Split fresh and cached tokens. Added shared fixtures so the scanner and browser importer agree.
+- Added a day-by-day heatmap to Deep dive, shortened its tables and opened Explore on Fingerprint.
+
 - Added native launcher tests on Windows, macOS and Linux.
 - Expanded manual import to eight agents and linked offline recaps to the homepage.
 

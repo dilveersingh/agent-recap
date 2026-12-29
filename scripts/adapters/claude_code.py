@@ -29,6 +29,21 @@ def _extract_user_text(content):
     return None
 
 
+def _is_automated(row):
+    """True for prompts written by a program instead of typed by a person.
+
+    Desktop clients such as T3 Code drive Claude through the SDK, so an "sdk"
+    source only means automation when no interactive client is named.
+    """
+    entry = ident(row.get("entrypoint"))
+    source, origin = row.get("promptSource"), row.get("turnOrigin")
+    if row.get("isSidechain") or row.get("isMeta") or entry.startswith("sdk"):
+        return True
+    if source == "system" or origin in ("system", "task_notification"):
+        return True
+    return not entry and "sdk" in (source, origin)
+
+
 def _scan_file(args):
     path, y0, y1 = args
     events = []
@@ -65,7 +80,6 @@ def _scan_file(args):
                 # Explicitly skipped temp folder
                 continue
             sid = f"{AGENT_ID}:{obj.get('sessionId') or fallback_sid}"
-            is_sidechain = bool(obj.get("isSidechain"))
             msg = obj.get("message") or {}
             if not isinstance(msg, dict):
                 continue
@@ -73,14 +87,7 @@ def _scan_file(args):
             if typ == "user":
                 text = _extract_user_text(msg.get("content"))
                 events.append((ts, sid, AGENT_ID, proj, last_model))
-                is_automated = (
-                    is_sidechain
-                    or bool(obj.get("isMeta"))
-                    or obj.get("promptSource") in ("sdk", "system")
-                    or obj.get("turnOrigin") in ("sdk", "task_notification", "system")
-                    or obj.get("entrypoint") == "sdk-ts"
-                )
-                if text and not is_automated:
+                if text and not _is_automated(obj):
                     uid = ident(obj.get("uuid")) or f"{sid}:{ts}:{len(text)}"
                     if uid not in prompts:
                         prompts[uid] = (ts, text, len(text), proj, sid, AGENT_ID, last_model)

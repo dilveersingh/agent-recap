@@ -1,9 +1,9 @@
 const agents22=['Claude Code','Codex','Antigravity','Cursor','Gemini CLI','OpenCode','Cline','Roo Code','Kilo Code','GitHub Copilot','Amp','Factory Droid','Aider','Pi','Crush','Goose','Qwen Code','Kimi CLI / Code','Windsurf','Zed','Grok Build','Kiro CLI']
 function scannerNotes(){
  const panel=$('details'),v=scanner.totals
- const notes=panel.querySelector('details')
+ const notes=$('method')
  while(notes.nextSibling)notes.nextSibling.remove()
- notes.innerHTML='<summary>How the scanner estimates time</summary><p>Each session groups events up to 20 minutes apart and adds two minutes at the end. Parallel sessions add up. The longest stretch connects bursts up to 30 minutes apart. Bursts count in the month they end. These are estimates of activity, including pauses.</p><p>Time together groups prompts up to 30 minutes apart with a five-minute tail, falling back to activity when prompts are absent. Peak sessions counts distinct sessions in the same ten-minute window. Tokens include cache activity where reported. Missing data can appear as zero. Local histories may include automated messages.</p>'
+ notes.innerHTML='<summary>How the scanner estimates time</summary><p>Each session groups events up to 20 minutes apart and adds two minutes at the end. Parallel sessions add up. The longest stretch connects bursts up to 30 minutes apart. Bursts count in the month they end. These are estimates of activity, including pauses.</p><p>Time together groups prompts up to 30 minutes apart with a five-minute tail, falling back to activity when prompts are absent. Peak sessions counts distinct sessions in the same ten-minute window. Fresh tokens are new input and output. Cached tokens are earlier context read again, where the agent reports it. Codex guardian reviews are left out because Codex starts them itself. Missing data can appear as zero. Local histories may include automated messages.</p>'
  if(+$('period').value===-1)panel.querySelector('.grid').insertAdjacentHTML('afterend','<h2>Working in parallel</h2><p>'+v.hours_together+' estimated hours together · '+v.agent_hours+' combined agent hours · '+v.peak_parallel_sessions+' sessions in your busiest ten minutes · '+v.projects+' detected projects</p>')
 }
 async function copyLocal(button,value){

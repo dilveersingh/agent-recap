@@ -160,7 +160,7 @@ $('copyCmd').onclick=()=>copyLocal($('copyCmd'),$('command').textContent)
 $('copyPrompt').onclick=()=>copyLocal($('copyPrompt'),$('agentPrompt').textContent)
 
 boot()
-if(snapshot&&location.hash==='#duel')view(2)
+if(snapshot&&location.hash==='#duel'){sceneIndex=sceneNames.indexOf('Duel');view(2)}
 if(!snapshot&&!reduced){
  const observer=new IntersectionObserver(items=>items.forEach(({target,isIntersecting})=>{
   if(!isIntersecting)return

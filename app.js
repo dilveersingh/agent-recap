@@ -10,7 +10,7 @@ const snapshot=scanner
 function scannedEvents(){
  return scanner.rows.map(([a,time,id,k,n,words])=>({
   scanned:true,project:scanner.projects?.[a]?.[id]||0,d:new Date(time),agent:scanner.names[a],sid:a+'-'+id,
-  kind:['time','prompt','tokens','tools'][k],n,words
+  kind:['time','prompt','tokens','tools','cached'][k],n,words
  }))
 }
 function start(){
@@ -57,6 +57,7 @@ function sample(){
    for(const [kind,n] of Object.entries({prompt:1,time:Math.floor(9000+rand()*123000),tools:Math.floor(1+rand()*6),tokens:Math.floor(500+rand()*16300)}))events.push({...e,kind,n,words:kind==="prompt"?1+j*3:0})
   }
  }
+ for(const e of [...events])if(e.kind==='tokens')events.push({...e,kind:'cached',n:Math.round(e.n*.82)})
  show({events,invalid:0,duplicate:0},true)
 }
 function show(result,isDemo){
@@ -99,7 +100,7 @@ function rebuild(){
  if(s.tools)add(4,'BACKSTAGE',fmt(s.tools),'tool calls.',[p?(s.tools/s.prompt).toFixed(1)+' calls per prompt across your logs.':'All recorded tool requests.',s.children?s.children+' child sessions recorded activity.':s.sessions+' sessions recorded activity.'],'TOTAL REQUESTS  /  ALL AGENTS')
  if(p)add(5,'YOUR STREAK',String(s.streak),s.streak===1?'day.':'days running.',['Your longest unbroken prompt streak.',s.weekend+' prompts fell on weekends.'],range.toUpperCase())
  if(H.length>1)add(10,'EVOLUTION',H[0][1]+' → '+H.at(-1)[1],'prompts.',[date(H[0][0])+' to '+date(H.at(-1)[0])+'.','Your first and last prompt days.'],'EACH BAR IS A PROMPT DAY')
- if(s.tokens)add(6,'SCALE',compact(s.tokens),'tokens.',[fmt(s.tokens)+' recorded across '+s.sessions+' sessions.','Includes cached context and repeated input.'],'REPORTED VOLUME  /  ALL AGENTS')
+ if(s.tokens)add(6,'SCALE',compact(s.tokens),'tokens.',s.cached?[compact(s.tokens-s.cached)+' fresh across '+s.sessions+' sessions.',compact(s.cached)+' re-read from cache.']:[fmt(s.tokens)+' recorded across '+s.sessions+' sessions.','Includes repeated input.'],'REPORTED VOLUME  /  ALL AGENTS')
  if(p)add(11,'SIGNATURE','Your','orbit.',[s.active+' prompt days. '+(3+s.active%9)+' petals.','Your peak hour sets its angle.'],'GENERATED FROM YOUR ACTIVITY')
  if(s.days)add(7,'COLLECTIBLE','The',who,[count+' prompts   /   '+s.active+' prompt days', (s.time?runtime(s.time)+(estimate?' estimated   /   ':' in turns   /   '):'')+fmt(s.tools)+' tool calls'],(s.tokens?compact(s.tokens)+' TOKENS  /  ':'')+periodLabel)
  $('chapter').replaceChildren(...cards.map((v,i)=>new Option(v.tag,i)))
@@ -107,13 +108,31 @@ function rebuild(){
  progress=cards.map((v,i)=>{const b=document.createElement('button');b.setAttribute('aria-label',v.tag);b.innerHTML='<i><b></b></i>';b.onclick=()=>jump(i);$('track').append(b);return b.querySelector('b')})
  details();renderTwin();jump(0);if(mode===2)openScene();$('chapter').value=cards.length-1;controls()
 }
+// One square per day, shaded by quartile of the prompt days in view.
+function heatmap(y,m){
+ const first=Date.UTC(y,Math.max(m,0),1)/86400000,end=Date.UTC(y,m<0?12:m+1,0)/86400000,lead=(first+4)%7
+ const counts=new Map(s.history),sorted=[...counts.values()].sort((a,b)=>a-b)
+ const cuts=[.25,.5,.75].map(q=>sorted[Math.floor(q*sorted.length)]),year=m<0
+ let cells=year?'':['S','M','T','W','T','F','S'].map(d=>'<small>'+d+'</small>').join('')
+ for(let d=first;d<=end;d++){
+  const at=d-first+lead,week=Math.floor(at/7),n=counts.get(d)||0,day=new Date(d*86400000)
+  if(year&&day.getUTCDate()===1)cells+='<small style="grid-area:1/'+(week+1)+'">'+months[day.getUTCMonth()].slice(0,3)+'</small>'
+  cells+='<i data-n="'+(n?1+cuts.filter(c=>n>=c).length:0)+'" data-label="'+date(d)+' · '+(n?fmt(n)+(n===1?' prompt':' prompts'):'no prompts')+'" style="grid-area:'+(year?(at%7+2)+'/'+(week+1):(week+2)+'/'+(at%7+1))+'"></i>'
+ }
+ const best=s.ranked[0],rest=best?'Busiest day · '+date(best[0])+' with '+fmt(best[1].prompt)+' prompts':'No prompts in this period'
+ return '<h2>'+(year?'Your year, day by day':'Day by day')+'</h2><div class="scroll" id="heatScroll"><div class="heat '+(year?'year':'month')+'" role="img" aria-label="Prompts per day. '+rest+'. Every day is listed in the table below.">'+cells+'</div></div><div class="heatKey"><output id="heatDay" data-rest="'+rest+'">'+rest+'</output><small>Less <i data-n="0"></i><i data-n="1"></i><i data-n="2"></i><i data-n="3"></i><i data-n="4"></i> More</small></div>'
+}
 function details(){
- const metrics=[[fmt(s.prompt),'Prompts'],[s.average.toFixed(1),'Per prompt day'],[s.time?duration(s.time):'—',s.estimate?'Estimated activity':'Timed turns'],[compact(s.tokens),'Tokens'],[fmt(s.sessions),'Sessions'],[fmt(s.tools),'Tool calls'],[s.streak,'Longest streak'],[s.days,'Active days']]
+ const metrics=[[fmt(s.prompt),'Prompts'],[s.average.toFixed(1),'Per prompt day'],[s.time?duration(s.time):'—',s.estimate?'Estimated activity':'Timed turns'],s.cached?[compact(s.tokens-s.cached),'Fresh tokens','+ '+compact(s.cached)+' re-read from cache']:[compact(s.tokens),'Tokens'],[fmt(s.sessions),'Sessions'],[fmt(s.tools),'Tool calls'],[s.streak,'Longest streak'],[s.days,'Active days']]
  const table=(labels,rows)=>'<div class="scroll"><table><tr>'+labels.map(l=>'<th>'+l+'</th>').join('')+'</tr>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</table></div>'
- const values=v=>[fmt(v.prompt),fmt(v.tokens),fmt(v.tools),v.time?duration(v.time):'—']
- const cols=['Prompts','Tokens','Calls',s.estimate?'Est. time':'Turn time']
- $('details').innerHTML='<small>PRIVATE VIEW  /  '+periodLabel+'</small><h1>Behind the story.</h1><div class="grid">'+metrics.map(([n,l])=>'<div class="metric"><small>'+l+'</small><b>'+n+'</b></div>').join('')+'</div><h2>When you prompted</h2><div class="graph">'+s.hours.map((v,i)=>'<div title="'+hour(i)+' · '+v+' prompts" style="height:'+Math.max(1,v/Math.max(1,...s.hours)*100)+'%"></div>').join('')+'</div><div class="row" style="justify-content:space-between"><small>12 AM</small><small>6 AM</small><small>Noon</small><small>6 PM</small><small>11 PM</small></div><h2>Agent mix</h2>'+table(['Agent',...cols],Object.entries(s.agents).map(([a,v])=>[a,...values(v)]))+'<h2>Prompt days by volume</h2>'+table(['Date',...cols],s.ranked.map(([d,v])=>[date(d),...values(v)]))+'<h2>Monthly totals</h2>'+table(['Month',...cols],s.months.map((v,i)=>[months[i],...values(v)]).filter(r=>r.slice(1).some(x=>x!=='0'&&x!=='—')))+'<details><summary>How these numbers work</summary><p>Prompts are Codex user_message events, falling back to main-session user input records when absent, or Claude user text records excluding recognized tool results and metadata. Gemini CLI and Pi use user messages, tool calls and reported token totals. Copilot CLI counts user messages and tool requests only. Automated messages can look like prompts. Average and streak use only local calendar days with prompts. Other active days include any counted event.</p><p>Time sums Codex completed turn duration_ms or matched start to completion, and Claude turn_duration durationMs. Parallel turns overlap. Missing durations are excluded. This is recorded wall time, including waits, not CPU time or time at the keyboard. Turns are assigned to their completion day.</p><p>Codex counts increases in session token totals. Claude counts input, output and cache creation and reads by message and request. Use complete logs in chronological order. Forks, missing files and schema differences can skew all figures. An empty count means none observed. Artwork is illustrative.</p></details>'
+ const values=v=>[fmt(v.prompt),fmt(v.tokens-v.cached),...(s.cached?[fmt(v.cached)]:[]),fmt(v.tools),v.time?duration(v.time):'—']
+ const cols=['Prompts',...(s.cached?['Fresh tokens','Cached']:['Tokens']),'Calls',s.estimate?'Est. time':'Turn time']
+ const dayRows=s.ranked.map(([d,v])=>[date(d),...values(v)])
+ $('details').innerHTML='<small>PRIVATE VIEW  /  '+periodLabel+'</small><h1>Behind the story.</h1><div class="grid">'+metrics.map(([n,l,note])=>'<div class="metric"><small>'+l+'</small><b>'+n+'</b>'+(note?'<span>'+note+'</span>':'')+'</div>').join('')+'</div>'+heatmap(+$('year').value,+$('period').value)+'<h2>When you prompted</h2><div class="graph">'+s.hours.map((v,i)=>'<div title="'+hour(i)+' · '+v+' prompts" style="height:'+Math.max(1,v/Math.max(1,...s.hours)*100)+'%"></div>').join('')+'</div><div class="row" style="justify-content:space-between"><small>12 AM</small><small>6 AM</small><small>Noon</small><small>6 PM</small><small>11 PM</small></div><h2>Agent mix</h2>'+table(['Agent',...cols],Object.entries(s.agents).map(([a,v])=>[a,...values(v)]))+(dayRows.length?'<h2>Your biggest days</h2>'+table(['Date',...cols],dayRows.slice(0,10)):'')+(dayRows.length>10?'<details><summary>See all '+dayRows.length+' prompt days</summary>'+table(['Date',...cols],dayRows)+'</details>':'')+'<h2>Monthly totals</h2>'+table(['Month',...cols],s.months.map((v,i)=>[months[i],...values(v)]).filter(r=>r.slice(1).some(x=>x!=='0'&&x!=='—')))+'<details id="method"><summary>How these numbers work</summary><p>Prompts are Codex user_message events, falling back to main-session user input records when absent, or Claude user text records excluding recognized tool results and metadata. Gemini CLI and Pi use user messages, tool calls and reported token totals. Copilot CLI counts user messages and tool requests only. Automated messages can look like prompts. Average and streak use only local calendar days with prompts. Other active days include any counted event.</p><p>Time sums Codex completed turn duration_ms or matched start to completion, and Claude turn_duration durationMs. Parallel turns overlap. Missing durations are excluded. This is recorded wall time, including waits, not CPU time or time at the keyboard. Turns are assigned to their completion day.</p><p>Codex counts increases in session token totals. Claude counts input, output and cache creation and reads by message and request. Use complete logs in chronological order. Forks, missing files and schema differences can skew all figures. An empty count means none observed. Artwork is illustrative.</p></details>'
  $('details').insertAdjacentHTML('beforeend','<h2>Inside the sessions</h2><p>'+s.children+' active child sessions · '+(s.childTime?duration(s.childTime):'0 min')+' in delegated turns. Tool, token and time totals include child sessions. Prompt counts exclude their instructions.</p><p>'+(s.marathon?'Longest stretch in main threads including pauses up to 30 minutes — '+s.marathon.start+' to '+s.marathon.end+' ('+duration(s.marathon.span)+').':'')+'</p><p>Longest prompt by word count · '+(s.longest||'unavailable')+'</p>')
+ const day=$('heatDay')
+ $('heatScroll').onpointerover=$('heatScroll').onclick=e=>{day.textContent=e.target.dataset.label||day.dataset.rest}
+ $('heatScroll').onpointerleave=e=>{if(e.pointerType!=='touch')day.textContent=day.dataset.rest}
  if(s.estimate){scannerNotes();return}
  if(s.quote){const d=document.createElement('details');d.innerHTML='<summary>Reveal private prompt on this screen</summary><p style="white-space:pre-wrap;overflow-wrap:anywhere"></p>';d.lastChild.textContent=s.quote;$('details').append(d)}
  else if(!demo)$('details').insertAdjacentHTML('beforeend','<p>Prompt text is omitted from snapshots. Import the source logs to reveal it here.</p>')
@@ -141,6 +160,7 @@ function view(i){
  mode=i;sync();tabs.forEach((t,j)=>{t.classList.toggle('on',i===j);$(['story','details','explore','studio'][j]).hidden=i!==j})
  if(i!==1)document.querySelectorAll('#details details').forEach(x=>x.open=false)
  if(i===0)resize()
+ if(i===1)$('heatScroll').scrollLeft=1e4
  if(i===2)openScene()
  if(i===3){$('chapter').value=page===0?cards.length-1:page;$('note').textContent=''}
 }

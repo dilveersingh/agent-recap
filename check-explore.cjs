@@ -13,6 +13,7 @@ const url=require('node:url').pathToFileURL(require('node:path').resolve(file)).
   await p.goto(url);await p.evaluate(()=>document.fonts.ready)
   if(!real)await p.locator('#frames button').first().click()
   await p.click('#exploreTab')
+  await p.locator('#choices button',{hasText:'Duel'}).click()
   return p
  }
  try{
@@ -48,9 +49,9 @@ const url=require('node:url').pathToFileURL(require('node:path').resolve(file)).
   await a.waitForFunction(()=>document.querySelector('#winner')?.textContent)
   await snap(a,'Duel-windows','#arena')
   const choose=async (p,i)=>{await p.locator('#choices button').nth(i).click();assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow on scene '+i)}
-  for(let i=1;i<7;i++){
+  for(let i=0;i<7;i++){
    await choose(a,i);await choose(b,i)
-   if(i===1){
+   if(i===0){
     await a.click('#still')
     const [d]=await Promise.all([a.waitForEvent('download'),a.click('#printDNA')])
     await d.saveAs(real?'My-Fingerprint.png':'dist/fingerprint.png')
@@ -73,7 +74,7 @@ const url=require('node:url').pathToFileURL(require('node:path').resolve(file)).
     assert.equal(await a.inputValue('#planet'),'1')
     await snap(a,'Universe')
    }
-   if(i===5){
+   if(i===1){
     await a.locator('#eras button').first().click()
     await snap(a,'Character-history')
     await a.locator('#eras button').last().click()

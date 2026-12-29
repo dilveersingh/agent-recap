@@ -1,6 +1,6 @@
 // Every scene runs against the selected year and optional month.
 let sceneIndex=0,sceneFrame=0,voiceActive=false,sceneCleanup=()=>{}
-const sceneNames=['Duel','Fingerprint','Agent evolution','Chaos replay','Universe','Characters','Trailer']
+const sceneNames=['Fingerprint','Characters','Agent evolution','Chaos replay','Universe','Duel','Trailer']
 const tones=['#fd9271','#bb9eff','#8ff3da','#ddff74','#ff83bd','#72baff','#ffca69']
 const dayKey=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000
 const shortDay=k=>new Date(k*86400000).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'})
@@ -34,7 +34,7 @@ function openScene(i=sceneIndex){
  const rows=data.filter(e=>e.d.getFullYear()===y&&(m<0||e.d.getMonth()===m))
  $('scene').innerHTML='<small>'+(demo?'SAMPLE  /  ':'')+periodLabel+'   ✦   0'+(i+1)+' / 07</small>'
  if(!rows.length){$('scene').insertAdjacentHTML('beforeend','<p>No activity here. Choose a different period.</p>');return}
- ;[duel,fingerprint,evolution,chaos,universe,characters,trailer][i](rows,y)
+ ;[fingerprint,characters,evolution,chaos,universe,duel,trailer][i](rows,y)
 }
 function section(title,html){
  $('scene').insertAdjacentHTML('beforeend','<h1>'+title+'</h1>'+html)
@@ -291,7 +291,7 @@ function universe(rows){
  const groups=new Map()
  for(const e of rows){
   if(!e.project)continue
-  if(!groups.has(e.project))groups.set(e.project,{id:e.project,prompt:0,tools:0,tokens:0,time:0,sessions:new Set(),agents:new Set()})
+  if(!groups.has(e.project))groups.set(e.project,{id:e.project,prompt:0,tools:0,tokens:0,cached:0,time:0,sessions:new Set(),agents:new Set()})
   const v=groups.get(e.project);v[e.kind]+=e.n;v.sessions.add(e.sid);v.agents.add(e.agent)
  }
  if(!groups.size){section('Coding <i>universe.</i>','<p>Project grouping needs a fresh Python scan with project information. No project names are stored.</p>');return}

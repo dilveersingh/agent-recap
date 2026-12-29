@@ -2,6 +2,7 @@
 import glob
 import json
 import os
+import re
 from concurrent.futures import ProcessPoolExecutor
 
 from .storage import ident, number
@@ -17,13 +18,25 @@ from .common import (
 )
 
 AGENT_ID = "codex"
+# The app lists attachments and editor context above what the person typed.
+_TYPED_RE = re.compile(r"^## My request[^\n]*?:", re.M)
 
 
 def _clean_desktop(text):
     # Desktop injects environment details and control replies with the user role.
     if text.lstrip().startswith(("<environment_context>", "<send_user_message_question_reply>", "<turn_aborted>")):
         return None
+    if text.lstrip().startswith("# "):
+        text = _TYPED_RE.split(text, maxsplit=1)[-1]
+        if not text.strip():
+            return ""  # Attachments sent alone are still a prompt.
     return clean_prompt_text(text)
+
+
+def _is_guardian(source):
+    # Codex starts these safety reviews by itself for approval requests.
+    child = source.get("subagent") if isinstance(source, dict) else None
+    return isinstance(child, dict) and child.get("other") == "guardian"
 
 
 def _extract_codex_user_text(content):
@@ -76,6 +89,8 @@ def _scan_file(args):
                 if cwd:
                     proj = project_name(cwd)
                 src = p.get("source")
+                if _is_guardian(src):
+                    return sid_raw, [], [], [], []
                 if p.get("parent_thread_id"):
                     is_subagent_session = True
                 if isinstance(src, dict) and "subagent" in src:
@@ -104,7 +119,7 @@ def _scan_file(args):
                 if rtyp == "message" and role == "user":
                     text = _extract_codex_user_text(p.get("content"))
                     events.append((ts, sid, AGENT_ID, proj, cur_model))
-                    if text and not is_subagent_session:
+                    if text is not None and not is_subagent_session:
                         prompts.append((ts, text, len(text), proj, sid, AGENT_ID, cur_model))
                 elif rtyp == "message" and role == "assistant":
                     events.append((ts, sid, AGENT_ID, proj, cur_model))
