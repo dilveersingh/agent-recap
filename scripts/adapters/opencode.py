@@ -19,6 +19,15 @@ from .storage import (
 
 def scan_store(rec, base, name):
     seen = set()
+    delegated = set()
+
+    def session(sess):
+        # Subagents have a parent. Current versions also set one on forks the user makes.
+        if (sess.get("parent_id") or sess.get("parentID")) and not (
+            sess.get("fork_session_id") or sess.get("fork")
+        ):
+            delegated.add(ident(sess.get("id")))
+        return ident(sess.get("id")), sess.get("directory")
 
     def message(sid, mid, role, data, pieces, directory):
         key = (ident(sid), ident(mid))
@@ -54,7 +63,7 @@ def scan_store(rec, base, name):
             sid,
             proj,
             model,
-            prompt=(data.get("text") or blocks_text(pieces)) if role == "user" else None,
+            prompt=(data.get("text") or blocks_text(pieces)) if role == "user" and ident(sid) not in delegated else None,
             usage=usage,
             cost=data.get("cost"),
             turn=role == "assistant",
@@ -69,7 +78,7 @@ def scan_store(rec, base, name):
                     if modern
                     else ("session", "message", "part")
                 )
-                directories = dict(select(f"SELECT id,directory FROM {sessions}"))
+                directories = dict(session(dict(row)) for row in select(f"SELECT * FROM {sessions}"))
                 role_col, order = ("type", "ordinal") if modern else ("NULL", "id")
                 for sid, mid, role, raw in select(
                     f"SELECT session_id,id,{role_col},data FROM {messages}"
@@ -87,12 +96,12 @@ def scan_store(rec, base, name):
                             f"SELECT data FROM {parts} WHERE message_id=? ORDER BY {order}", (mid,)
                         )
                     ]
-                    message(sid, mid, role, data, pieces or data.get("content"), directories.get(sid))
+                    message(sid, mid, role, data, pieces or data.get("content"), directories.get(ident(sid)))
     storage = base / "storage"
     directories = {}
     for path in storage.glob("session/*/*.json"):
-        sess = obj(read_json(path))
-        directories[ident(sess.get("id"))] = sess.get("directory")
+        sid, directory = session(obj(read_json(path)))
+        directories[sid] = directory
     for path in storage.glob("message/*/*.json"):
         data = obj(read_json(path))
         sid = ident(data.get("sessionID")) or path.parent.name

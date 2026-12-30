@@ -76,3 +76,28 @@ for(const {name,files,expect} of require('./tests/shared-history.json')){
  assert.deepEqual({prompts:v.prompt,words:events.reduce((n,e)=>n+(e.kind==='prompt'?e.words:0),0),tools:v.tools,tokens:v.tokens,cached:v.cached,sessions:v.sessions},expect,name)
 }
 console.log('Importer matches the scanner on shared histories')
+
+{
+ // Antigravity and Cursor rows often have no ids. Wrappers and subagent requests are not typed text.
+ const db=ledger(),ts='2026-05-12T12:00:00Z',when=Date.parse(ts)
+ const send=(file,...rows)=>{const parse=db.source(file,when);for(const r of rows)parse(JSON.stringify(r))}
+ const plan={type:'PLANNER_RESPONSE',created_at:ts,tool_calls:[{name:'read'},{name:'run'}]}
+ send('ant',{type:'USER_INPUT',created_at:ts,content:'<USER_REQUEST><t3_code_instructions>a b</t3_code_instructions>\n<user_request>\nFix it\n</user_request><runtime_info>c d</runtime_info></USER_REQUEST>'},plan,plan)
+ const call={role:'assistant',message:{content:[{type:'tool_use',name:'Read'}]}}
+ send('cur',{role:'user',message:{content:[{type:'text',text:'<timestamp>Mon</timestamp><user_query>\nGo on now\n</user_query>'}]}},call,call)
+ for(const id of ['main','child','fork'])send('m'+id,{role:'user',id:'m'+id,sessionID:id,time:{created:when},text:'hello'})
+ send('s1',{id:'main',directory:'/a'});send('s2',{id:'child',parentID:'main'});send('s3',{id:'fork',parentID:'main',fork:{sessionID:'main'}})
+ const {events,invalid}=db.summary(),v=stats(events,2026)
+ assert.equal(invalid,0)
+ assert.deepEqual(['Antigravity','Cursor','OpenCode'].map(a=>[v.agents[a].prompt,v.agents[a].tools]),[[1,4],[1,2],[2,0]])
+ assert.deepEqual(events.filter(e=>e.kind==='prompt').map(e=>e.words),[2,3,1,1])
+ console.log('Missing ids, prompt wrappers and subagent sessions passed.')
+}
+
+{
+ // Clicking a copy button twice must bring its own label back.
+ const vm=require('node:vm'),timers=[]
+ const copy=vm.runInNewContext(require('node:fs').readFileSync('twin.js','utf8')+';copyLocal',{navigator:{clipboard:{writeText:async()=>{}}},setTimeout:f=>timers.push(f),clearTimeout:id=>{if(id)timers[id-1]=null}})
+ const button={textContent:'Copy',dataset:{}}
+ copy(button,'x').then(()=>copy(button,'x')).then(()=>{timers.forEach(f=>f?.());assert.equal(button.textContent,'Copy');console.log('Copy button label passed.')})
+}

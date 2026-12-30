@@ -184,7 +184,7 @@ def _session(rec, folder, summary, sid, children):
 def scan_grok_build(start, end, root=None):
     rec = Records("grok-build", start, end)
     base = Path(root or os.getenv("GROK_HOME") or "~/.grok").expanduser() / "sessions"
-    groups = sorted(p for p in base.glob("*/*") if p.is_dir())
+    groups = sorted(p for p in base.glob("*/*") if os.path.isdir(p))
     delegated = {}
     child_ids = set()
     for folder in groups:

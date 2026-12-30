@@ -1,6 +1,5 @@
 """Goose session_manager.rs, Crush internal/db, and Zed agent/db.rs local databases."""
 
-import io
 import os
 from pathlib import Path
 
@@ -18,6 +17,7 @@ from .storage import (
     read_json,
     rows,
 )
+from .zstd import decompress
 
 
 def _within(rec, since, until):
@@ -170,16 +170,8 @@ def _zed_json(kind, data):
         return obj(decode(data))
     if kind == "zstd" and isinstance(data, bytes):
         try:
-            from compression import zstd
-        except ImportError:
-            return {}
-        try:
-            with zstd.open(io.BytesIO(data)) as file:
-                limit = 32 * 1024 * 1024
-                buf = file.read(limit + 1)
-                if len(buf) <= limit:
-                    return obj(decode(buf))
-        except (OSError, ValueError, EOFError, zstd.ZstdError):
+            return obj(decode(decompress(data, 32 * 1024 * 1024)))
+        except ValueError:
             pass
     return {}
 

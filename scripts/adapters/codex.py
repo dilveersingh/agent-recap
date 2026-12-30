@@ -1,11 +1,14 @@
 """OpenAI Codex CLI local log adapter (~/.codex/sessions & archived_sessions)."""
+from collections import Counter
 import glob
+import io
 import json
 import os
 import re
 from concurrent.futures import ProcessPoolExecutor
 
 from .storage import ident, number
+from .zstd import decompress
 from .common import (
     categorize_codex_exec,
     categorize_tool,
@@ -51,14 +54,50 @@ def _extract_codex_user_text(content):
     return None
 
 
+def _open(path):
+    if not path.endswith(".zst"):
+        return open(path, "r", encoding="utf-8", errors="ignore")
+    # Codex compresses sessions after a few days.
+    with open(path, "rb") as fh:
+        data = fh.read()
+    try:
+        return io.TextIOWrapper(io.BytesIO(decompress(data, 1 << 30)), encoding="utf-8", errors="ignore")
+    except (ValueError, MemoryError) as exc:
+        raise OSError("unreadable session") from exc
+
+
+def _payloads(path):
+    """Fingerprint a session's rows. A fork stores copies under new timestamps."""
+    found = Counter()
+    try:
+        with _open(path) as fh:
+            for line in fh:
+                try:
+                    found[_fingerprint(json.loads(line))] += 1
+                except (AttributeError, ValueError, RecursionError):
+                    continue
+    except OSError:
+        pass
+    return found
+
+
+def _fingerprint(row):
+    return hash((row.get("type"), json.dumps(row.get("payload"), sort_keys=True)))
+
+
 def _scan_file(args):
-    path, y0, y1 = args
+    """Return the session id, its four streams, and the id it was forked from, if any."""
+    path, y0, y1, parent_path = args
+    inherited = _payloads(parent_path) if parent_path else Counter()
+    parent = None
+    seen_meta = False
+    last_total = None
     events = []
     prompts = []
     turns = {}
     fallback_turns = {}
     tools = {}
-    sid_raw = os.path.splitext(os.path.basename(path))[0]
+    sid_raw = os.path.basename(path).removesuffix(".zst").removesuffix(".jsonl")
     cwd = None
     proj = None
     cur_model = None
@@ -66,9 +105,9 @@ def _scan_file(args):
     is_subagent_session = False
 
     try:
-        fh = open(path, "r", encoding="utf-8", errors="ignore")
+        fh = _open(path)
     except OSError:
-        return None, events, prompts, [], []
+        return None, events, prompts, [], [], None
 
     with fh:
         for idx, line in enumerate(fh):
@@ -84,13 +123,20 @@ def _scan_file(args):
                 continue
 
             if typ == "session_meta":
-                sid_raw = ident(p.get("id")) or ident(p.get("session_id")) or sid_raw
+                found = ident(p.get("id")) or ident(p.get("session_id"))
+                if seen_meta:
+                    # The first row describes this file. Forks copy their parent's after it.
+                    if found and found != sid_raw:
+                        parent = parent or found
+                    continue
+                seen_meta = True
+                sid_raw = found or sid_raw
                 cwd = p.get("cwd") or cwd
                 if cwd:
                     proj = project_name(cwd)
                 src = p.get("source")
                 if _is_guardian(src):
-                    return sid_raw, [], [], [], []
+                    return sid_raw, [], [], [], [], None
                 if p.get("parent_thread_id"):
                     is_subagent_session = True
                 if isinstance(src, dict) and "subagent" in src:
@@ -106,6 +152,22 @@ def _scan_file(args):
                 if p.get("model"):
                     cur_raw_model = p["model"]
                     cur_model = normalize_model(cur_raw_model) or cur_model
+                continue
+
+            repeated = False
+            if typ == "event_msg" and p.get("type") == "token_count" and isinstance(p.get("info"), dict):
+                # Codex repeats the latest count, for example when only the rate limits change.
+                total = p["info"].get("total_token_usage")
+                total = total.get("total_tokens") if isinstance(total, dict) else None
+                repeated = total is not None and total == last_total
+                last_total = total
+
+            if inherited:
+                mark = _fingerprint(obj)
+                if inherited[mark] > 0:
+                    inherited[mark] -= 1
+                    continue
+            if repeated:
                 continue
 
             ts = parse_ts(obj.get("timestamp"))
@@ -181,7 +243,7 @@ def _scan_file(args):
             (p[0], p[1], p[2], p[3], p[4], p[5], p[6] or cur_model)
             for p in prompts
         ]
-    return sid_raw, events, prompts, final_turns, list(tools.values())
+    return sid_raw, events, prompts, final_turns, list(tools.values()), parent
 
 
 def scan_codex(year_start, year_end, root=None):
@@ -192,13 +254,14 @@ def scan_codex(year_start, year_end, root=None):
     files = []
     for r in roots:
         if os.path.isdir(r):
-            files.extend(glob.glob(os.path.join(r, "**", "*.jsonl"), recursive=True))
+            for kind in ("*.jsonl", "*.jsonl.zst"):
+                files.extend(glob.glob(os.path.join(r, "**", kind), recursive=True))
     if not files:
         return [], [], [], []
 
     seen_sids = set()
     all_events, all_prompts, all_turns, all_tools = [], [], [], []
-    tasks = [(f, year_start, year_end) for f in files]
+    tasks = [(f, year_start, year_end, None) for f in files]
     workers = min(8, os.cpu_count() or 4)
     if len(tasks) > 20:
         with ProcessPoolExecutor(max_workers=workers) as ex:
@@ -206,7 +269,15 @@ def scan_codex(year_start, year_end, root=None):
     else:
         results = [_scan_file(t) for t in tasks]
 
-    for sid_raw, ev, pr, tr, tl in results:
+    paths = {}
+    for task, result in zip(tasks, results):
+        paths.setdefault(result[0], task[0])
+    for i, result in enumerate(results):
+        if result[5] in paths:
+            # Leave the copied history to the original session.
+            results[i] = _scan_file((tasks[i][0], year_start, year_end, paths[result[5]]))
+
+    for sid_raw, ev, pr, tr, tl, _ in results:
         if not sid_raw or sid_raw in seen_sids:
             continue
         seen_sids.add(sid_raw)

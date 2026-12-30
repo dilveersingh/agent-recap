@@ -102,7 +102,10 @@ PRICE_PATTERNS = [
 ]
 
 _PROJ_CACHE = {}
-_USER_REQ_RE = re.compile(r"<user_request>\s*(.*?)\s*</user_request>", re.S)
+# Antigravity's outer wrapper can itself hold a T3 Code <user_request>. Cursor uses <user_query>.
+_TYPED_RES = [re.compile(rf"<{tag}>\s*(.*?)\s*</{tag}>", re.S)
+              for tag in ("USER_REQUEST", "user_request", "user_query")]
+_CUT_RE = re.compile(r"<truncated \d+ bytes>")
 _T3_BLOCK_RE = re.compile(r"<t3_code_instructions>.*?</t3_code_instructions>", re.S)
 _RUNTIME_RE = re.compile(r"<runtime_info>.*?</runtime_info>", re.S)
 _SYS_MSG_RE = re.compile(r"<SYSTEM_MESSAGE>.*?</SYSTEM_MESSAGE>", re.S)
@@ -159,9 +162,14 @@ def clean_prompt_text(raw):
     if not raw or not isinstance(raw, str):
         return None
     t = raw
-    m = _USER_REQ_RE.search(t)
-    if m:
-        t = m.group(1)
+    for pattern in _TYPED_RES:
+        m = pattern.search(t)
+        if m:
+            t = m.group(1)
+    # Antigravity shortens long messages, which can drop the opening tag.
+    head, closing, _ = t.partition("</user_request>")
+    if closing and _CUT_RE.search(head):
+        t = _CUT_RE.split(head)[-1]
     else:
         t = _T3_BLOCK_RE.sub("", t)
         t = _RUNTIME_RE.sub("", t)
@@ -194,16 +202,23 @@ def _git_root(path):
     return None
 
 
+def is_temp_dir(cwd):
+    """True for throwaway folders whose sessions stay out of the recap."""
+    if os.name == "nt" and os.path.splitdrive(cwd)[0]:
+        return os.path.normcase(cwd).startswith(os.path.normcase(os.getenv("TEMP", "NUL")) + os.sep)
+    return any(cwd == folder or cwd.startswith(folder + "/") for folder in SKIP_CWD)
+
+
 def project_name(cwd):
     """Resolve a human-readable project name from a working directory or file path."""
     if not cwd or not isinstance(cwd, str):
         return None
     cwd = cwd.strip()
+    if is_temp_dir(cwd):
+        return None
     if os.name == "nt" and os.path.splitdrive(cwd)[0]:
-        if os.path.normcase(cwd).startswith(os.path.normcase(os.getenv("TEMP", "NUL")) + os.sep):
-            return None
         return os.path.basename(os.path.normpath(cwd)) or None
-    if "\x00" in cwd or not cwd.startswith("/") or cwd.startswith(SKIP_CWD):
+    if "\x00" in cwd or not cwd.startswith("/"):
         return None
     if cwd in _PROJ_CACHE:
         return _PROJ_CACHE[cwd]

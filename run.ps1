@@ -6,10 +6,9 @@
     $expected = 'SCANNER_SHA256'
     $candidates = @()
     foreach ($name in 'py.exe','python3.exe','python.exe') {
-        $exe = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($exe -and ($name -eq 'py.exe' -or $exe.Source -notlike '*\WindowsApps\python*.exe')) {
-            $candidates += $exe.Source
-        }
+        # Microsoft Store Python and Windows' "not installed" placeholder share a folder.
+        # The check below runs each one, and the placeholder fails it.
+        $candidates += @(Get-Command $name -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
     }
     $candidates += Join-Path $HOME '.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe'
     $python = $null

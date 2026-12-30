@@ -71,6 +71,7 @@ function show(result,isDemo){
  }
  const years=[...new Set(data.map(e=>e.d.getFullYear()))].sort((a,b)=>b-a)
  $('year').replaceChildren(...years.map(y=>new Option(y,y)))
+ if(data[0].scanned&&years.includes(scanner.year))$('year').value=scanner.year
  $('period').value=-1
  $('status').innerHTML=demo?'<strong>Sample story</strong> · Add local logs for your own recap.':fmt(data.length)+' events · '+result.duplicate+' repeats · '+result.invalid+' invalid lines · Local only'
  rebuild()

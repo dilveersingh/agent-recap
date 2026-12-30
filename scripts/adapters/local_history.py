@@ -17,12 +17,13 @@ def _project_histories():
         pending = [(Path.home() / name, 0)]
         while pending:
             folder, depth = pending.pop()
-            if folder.is_symlink() or not folder.is_dir():
+            # os.path answers False for unreadable folders. Path raises before Python 3.14.
+            if os.path.islink(folder) or not os.path.isdir(folder):
                 continue
             history = folder / ".aider.chat.history.md"
-            if history.is_file():
+            if os.path.isfile(history):
                 yield history
-            if depth == 3 or (folder / ".git").exists():
+            if depth == 3 or os.path.exists(folder / ".git"):
                 continue
             try:
                 pending.extend(
@@ -38,11 +39,11 @@ def scan_aider(start, end, root=None):
     rec = Records("aider", start, end)
     if root:
         base = Path(root)
-        paths = [base] if base.is_file() else [base / ".aider.chat.history.md"]
+        paths = [base] if os.path.isfile(base) else [base / ".aider.chat.history.md"]
     elif os.getenv("AIDER_CHAT_HISTORY_FILE"):
         paths = [Path(os.environ["AIDER_CHAT_HISTORY_FILE"]).expanduser()]
     else:
-        repo = next((p for p in (Path.cwd(), *Path.cwd().parents) if (p / ".git").exists()), Path.cwd())
+        repo = next((p for p in (Path.cwd(), *Path.cwd().parents) if os.path.exists(p / ".git")), Path.cwd())
         paths = {p / ".aider.chat.history.md" for p in (Path.home(), repo, Path.cwd())}
         paths.update(_project_histories())
     for path in paths:
@@ -58,6 +59,13 @@ def scan_aider(start, end, root=None):
                 if prompt and not line.startswith("#### "):
                     rec.add(ts, sid, proj, prompt="\n".join(prompt))
                     prompt.clear()
+                header = HEADER.match(line)
+                if header:
+                    # A reply cut off inside a code block must not hide the next session.
+                    fence = ""
+                    sid, ts = f"{path}:{i}", parse_ts(header.group(1))
+                    rec.add(ts, sid, proj)
+                    continue
                 if fence:
                     if line.rstrip().startswith(fence):
                         fence = ""
@@ -66,11 +74,7 @@ def scan_aider(start, end, root=None):
                 if mark:
                     fence = mark.group()
                     continue
-                header = HEADER.match(line)
-                if header:
-                    sid, ts = f"{path}:{i}", parse_ts(header.group(1))
-                    rec.add(ts, sid, proj)
-                elif ts and line.startswith("#### "):
+                if ts and line.startswith("#### "):
                     prompt.append(line[5:].rstrip())
             if prompt:
                 rec.add(ts, sid, proj, prompt="\n".join(prompt))

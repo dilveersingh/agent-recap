@@ -11,6 +11,7 @@ import webbrowser
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "scripts"))
+from adapters.common import year_bounds
 from extract import ADAPTERS, extract, merge_intervals, IDLE_GAP, TAIL_AGENT
 
 
@@ -20,6 +21,7 @@ def scan(year, selected=None):
     names = []
     aliases = {}
     projects = []
+    end = year_bounds(year)[1]
 
     def observe(name, events, prompts, turns, tools):
         if not (events or prompts or turns):
@@ -41,8 +43,9 @@ def scan(year, selected=None):
             if project:
                 votes[sid][project] += 1
         for sid, stamps in times.items():
-            for a, b in merge_intervals(stamps, IDLE_GAP, TAIL_AGENT):
-                add(b, sid, 0, round((b-a)*1000))
+            for a, b in merge_intervals(stamps, IDLE_GAP, TAIL_AGENT, end):
+                # Bursts are dated by their end, which must stay inside the year.
+                add(min(b, end - 0.001), sid, 0, round((b-a)*1000))
         for ts, text, _, _, sid, *_ in prompts:
             add(ts, sid, 1, 1, len(text.split()))
         for ts, sid, *rest in turns:

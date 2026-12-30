@@ -207,17 +207,33 @@ function typed(text){
  const at=/^\s*# /.test(text)?/^## My request[^\n]*?:/m.exec(text):null
  return at?text.slice(at.index+at[0].length).trim():text
 }
+// Same rules as clean_prompt_text in scripts/adapters/common.py.
+const harness=['Caveat:','[Request interrupted','[T3 Code:','[Image:','This session is being continued','Please continue the conversation','[Artifact comment','Base directory for this skill:','You are running','# AGENTS.md']
+function human(text){
+ if(typeof text!=='string')return ''
+ for(const tag of ['USER_REQUEST','user_request','user_query'])text=RegExp('<'+tag+'>([\\s\\S]*?)</'+tag+'>').exec(text)?.[1]??text
+ const [head,...rest]=text.split('</user_request>'),cut=/<truncated \d+ bytes>/
+ if(rest.length&&cut.test(head))text=head.split(cut).pop()
+ else text=text.replace(/<(t3_code_instructions|runtime_info|SYSTEM_MESSAGE|ADDITIONAL_METADATA)>[\s\S]*?<\/\1>/g,'')
+ text=text.trim()
+ if(harness.some(v=>text.startsWith(v)))return ''
+ if(text.startsWith('<'))text=text.replace(/<[a-z_][\w-]*(\s[^>]*)?>[\s\S]*?<\/[a-z_][\w-]*>/gi,'').trim()
+ return /^(you are an ai|# system|\[message\] timestamp=|the following is a <system)/i.test(text)?'':text
+}
 function ledger(){
  const events=new Map(),explicit=new Set()
  let invalid=0,duplicate=0
- const parts=new Map()
+ const parts=new Map(),delegated=new Set()
  function source(file,modified){
-  let provider,session=file,child=false,guardian=false,last=0,lastCached=0,seq=0
+  let provider,session=file,child=false,guardian=false,last=0,lastCached=0,seq=0,row=0
   const starts=new Map()
   function parse(line){
    if(guardian||!line.trim())return
    try{
     const r=JSON.parse(line),p=r.payload||{}
+    row++
+    // OpenCode subagent sessions. Their opening request was written by another agent.
+    if(r.parentID&&r.id&&!r.sessionID&&!r.role){if(!r.fork)delegated.add('OpenCode:'+r.id);return}
     if(r.messageID&&r.sessionID&&['text','tool'].includes(r.type)){
      const key=r.sessionID+':'+r.messageID
      if(!parts.has(key))parts.set(key,new Map())
@@ -249,7 +265,7 @@ function ledger(){
     const add=(kind,n,id,text="",fallback=false)=>{
      if(!r.timestamp||!isFinite(+d)||!Number.isSafeInteger(n)||n<0)throw Error()
      if(!n)return
-     const key=agent+':'+kind+':'+(id||r.uuid||sid+':'+r.timestamp+':'+seq++)
+     const key=agent+':'+kind+':'+(id||r.forkedFrom?.messageUuid||r.uuid||sid+':'+r.timestamp+':'+seq++)
      if(events.has(key)){
       if(kind!=='cached')duplicate++
       if(events.get(key).n>=n)return
@@ -260,12 +276,13 @@ function ledger(){
      const id=r.id&&sid+':'+r.id
      const prompt=value=>{
       const text=Array.isArray(value)?value.map(v=>typeof v==='string'?v:v?.text||'').join(' '):value
-      if(typeof text==='string'&&text.trim())add('prompt',1,id,text)
+      const typed=human(text)
+      if(typed)add('prompt',1,id,typed)
      }
-     const calls=list=>{for(const [i,t] of (list||[]).entries())add('tools',1,sid+':'+(t.id||t.toolCallId||id+':'+i))}
+     const calls=list=>{for(const [i,t] of (list||[]).entries())add('tools',1,sid+':'+(t.id||t.toolCallId||(id||'row'+row)+':'+i))}
      if(provider==='OpenCode'){
       const list=[...(parts.get(session+':'+r.id)?.values()||[])]
-      if(r.role==='user')add('prompt',1,id,r.text||list.filter(v=>v.type==='text').map(v=>v.text).join(' '))
+      if(r.role==='user')prompt(r.text||list.filter(v=>v.type==='text'&&!v.synthetic&&!v.ignored).map(v=>v.text).join(' '))
       if(r.role==='assistant'){
        const u=r.tokens||{}
        add('tokens',(u.input||0)+(u.output||0)+(u.reasoning||0)+(u.cache?.read||0)+(u.cache?.write||0),id)
@@ -273,7 +290,7 @@ function ledger(){
        calls(list.filter(v=>v.type==='tool'))
       }
      }else if(provider==='Antigravity'){
-      if(r.type==='USER_INPUT'&&!/system|subagent/i.test(r.source))prompt(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/.exec(r.content)?.[1]??r.content)
+      if(r.type==='USER_INPUT'&&!/system|subagent/i.test(r.source))prompt(r.content)
       if(r.type==='PLANNER_RESPONSE'){
        const input=+r.input_tokens||0,cache=+r.cache_read_tokens||0
        add('tokens',input+(input<cache?cache:0)+(+r.output_tokens||0),id)
@@ -325,7 +342,10 @@ function ledger(){
      add('tools',1,p.call_id)
     }else if(r.type==='user'&&!automated(r)&&!r.isCompactSummary&&!r.toolUseResult){
      const content=r.message?.content
-     if((typeof content==='string'&&content.trim())||(Array.isArray(content)&&content.some(x=>x.type==='text')&&!content.some(x=>x.type==='tool_result')))add('prompt',1,null,typeof content==='string'?content:content.map(x=>x.text||'').join(' '))
+     if((typeof content==='string'&&content.trim())||(Array.isArray(content)&&content.some(x=>x.type==='text')&&!content.some(x=>x.type==='tool_result'))){
+      const text=human(typeof content==='string'?content:content.map(x=>x.text||'').join(' '))
+      if(text)add('prompt',1,null,text)
+     }
     }else if(r.type==='assistant'){
      const msg=r.message||{},u=msg.usage
      if(Array.isArray(msg.content))for(const item of msg.content)if(item.type==='tool_use')add('tools',1,item.id)
@@ -339,7 +359,7 @@ function ledger(){
   }
   return parse
  }
- return {source,summary:()=>({events:[...events.values()].filter(e=>!e.fallback||!explicit.has(e.sid)),invalid,duplicate})}
+ return {source,summary:()=>({events:[...events.values()].filter(e=>(!e.fallback||!explicit.has(e.sid))&&!(e.kind==='prompt'&&delegated.has(e.sid))),invalid,duplicate})}
 }
 const empty=()=>({time:0,tokens:0,cached:0,prompt:0,tools:0,turns:0})
 function stats(events,year,month=-1){
@@ -732,10 +752,12 @@ function scannerNotes(){
  if(+$('period').value===-1)panel.querySelector('.grid').insertAdjacentHTML('afterend','<h2>Working in parallel</h2><p>'+v.hours_together+' estimated hours together · '+v.agent_hours+' combined agent hours · '+v.peak_parallel_sessions+' sessions in your busiest ten minutes · '+v.projects+' detected projects</p>')
 }
 async function copyLocal(button,value){
- const label=button.textContent
+ // A second click must not save the feedback text as the label.
+ const label=button.dataset.label??=button.textContent
+ clearTimeout(button.reset)
  try{await navigator.clipboard.writeText(value);button.textContent='Copied ✓'}
  catch{const el=document.createElement('textarea');el.readOnly=true;el.value=value;button.after(el);el.select();button.textContent='Select and copy';el.onblur=()=>el.remove()}
- setTimeout(()=>button.textContent=label,2200)
+ button.reset=setTimeout(()=>{button.textContent=label;delete button.dataset.label},2200)
 }
 function twinProfile(stats){
  const bins=Array.from({length:6},(_,i)=>Math.round(100*stats.hours.slice(i*4,i*4+4).reduce((a,b)=>a+b,0)/stats.prompt))
@@ -855,6 +877,7 @@ function show(result,isDemo){
  }
  const years=[...new Set(data.map(e=>e.d.getFullYear()))].sort((a,b)=>b-a)
  $('year').replaceChildren(...years.map(y=>new Option(y,y)))
+ if(data[0].scanned&&years.includes(scanner.year))$('year').value=scanner.year
  $('period').value=-1
  $('status').innerHTML=demo?'<strong>Sample story</strong> · Add local logs for your own recap.':fmt(data.length)+' events · '+result.duplicate+' repeats · '+result.invalid+' invalid lines · Local only'
  rebuild()

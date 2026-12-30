@@ -402,5 +402,316 @@
    "cached": 70,
    "sessions": 2
   }
+ },
+ {
+  "name": "Claude notices and slash commands",
+  "agent": "claude-code",
+  "files": [
+   [
+    {
+     "type": "user",
+     "uuid": "1",
+     "sessionId": "a",
+     "timestamp": "2026-06-03T09:01:00Z",
+     "cwd": "/srv/atlas",
+     "message": {
+      "role": "user",
+      "content": "Check this please"
+     }
+    },
+    {
+     "type": "user",
+     "uuid": "2",
+     "sessionId": "a",
+     "timestamp": "2026-06-03T09:02:00Z",
+     "cwd": "/srv/atlas",
+     "message": {
+      "role": "user",
+      "content": "[Request interrupted by user]"
+     }
+    },
+    {
+     "type": "user",
+     "uuid": "3",
+     "sessionId": "a",
+     "timestamp": "2026-06-03T09:03:00Z",
+     "cwd": "/srv/atlas",
+     "message": {
+      "role": "user",
+      "content": "<command-name>/compact</command-name>\n<command-message>compact</command-message>"
+     }
+    },
+    {
+     "type": "user",
+     "uuid": "4",
+     "sessionId": "a",
+     "timestamp": "2026-06-03T09:04:00Z",
+     "cwd": "/srv/atlas",
+     "message": {
+      "role": "user",
+      "content": "<local-command-stdout>Compacted</local-command-stdout>"
+     }
+    },
+    {
+     "type": "user",
+     "uuid": "5",
+     "sessionId": "a",
+     "timestamp": "2026-06-03T09:05:00Z",
+     "cwd": "/srv/atlas",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "[Request interrupted by user for tool use]"
+       }
+      ]
+     }
+    }
+   ]
+  ],
+  "expect": {
+   "prompts": 1,
+   "words": 3,
+   "tools": 0,
+   "tokens": 0,
+   "cached": 0,
+   "sessions": 1
+  }
+ },
+ {
+  "name": "Claude resumed and forked copies",
+  "agent": "claude-code",
+  "files": [
+   [
+    {
+     "type": "user",
+     "uuid": "1",
+     "sessionId": "a",
+     "timestamp": "2026-06-03T09:01:00Z",
+     "cwd": "/srv/atlas",
+     "message": {
+      "role": "user",
+      "content": "Check this please"
+     }
+    },
+    {
+     "type": "assistant",
+     "uuid": "2",
+     "sessionId": "a",
+     "timestamp": "2026-06-03T09:02:00Z",
+     "cwd": "/srv/atlas",
+     "requestId": "q",
+     "message": {
+      "id": "m1",
+      "role": "assistant",
+      "model": "claude-sonnet-4-5",
+      "usage": {
+       "input_tokens": 5,
+       "output_tokens": 5,
+       "cache_read_input_tokens": 10,
+       "cache_creation_input_tokens": 0
+      },
+      "content": [
+       {
+        "type": "tool_use",
+        "id": "t1",
+        "name": "Read",
+        "input": {}
+       }
+      ]
+     }
+    }
+   ],
+   [
+    {
+     "type": "user",
+     "uuid": "1",
+     "sessionId": "b",
+     "timestamp": "2026-06-03T09:01:00Z",
+     "cwd": "/srv/atlas",
+     "message": {
+      "role": "user",
+      "content": "Check this please"
+     }
+    },
+    {
+     "type": "assistant",
+     "uuid": "2",
+     "sessionId": "b",
+     "timestamp": "2026-06-03T09:02:00Z",
+     "cwd": "/srv/atlas",
+     "requestId": "q",
+     "message": {
+      "id": "m1",
+      "role": "assistant",
+      "model": "claude-sonnet-4-5",
+      "usage": {
+       "input_tokens": 5,
+       "output_tokens": 5,
+       "cache_read_input_tokens": 10,
+       "cache_creation_input_tokens": 0
+      },
+      "content": [
+       {
+        "type": "tool_use",
+        "id": "t1",
+        "name": "Read",
+        "input": {}
+       }
+      ]
+     }
+    },
+    {
+     "type": "user",
+     "uuid": "3",
+     "sessionId": "b",
+     "timestamp": "2026-06-03T09:03:00Z",
+     "cwd": "/srv/atlas",
+     "message": {
+      "role": "user",
+      "content": "Go on"
+     }
+    }
+   ],
+   [
+    {
+     "type": "user",
+     "uuid": "9",
+     "sessionId": "c",
+     "timestamp": "2026-06-03T09:01:00Z",
+     "cwd": "/srv/atlas",
+     "message": {
+      "role": "user",
+      "content": "Check this please"
+     },
+     "forkedFrom": {
+      "sessionId": "a",
+      "messageUuid": "1"
+     }
+    },
+    {
+     "type": "user",
+     "uuid": "8",
+     "sessionId": "c",
+     "timestamp": "2026-06-03T09:04:00Z",
+     "cwd": "/srv/atlas",
+     "message": {
+      "role": "user",
+      "content": "Try again"
+     }
+    }
+   ]
+  ],
+  "expect": {
+   "prompts": 3,
+   "words": 7,
+   "tools": 1,
+   "tokens": 20,
+   "cached": 10,
+   "sessions": 3
+  }
+ },
+ {
+  "name": "Codex repeated token counts",
+  "agent": "codex",
+  "files": [
+   [
+    {
+     "type": "session_meta",
+     "timestamp": "2026-06-03T09:01:00Z",
+     "payload": {
+      "id": "r",
+      "cwd": "/srv/atlas"
+     }
+    },
+    {
+     "type": "turn_context",
+     "timestamp": "2026-06-03T09:01:00Z",
+     "payload": {
+      "model": "gpt-5"
+     }
+    },
+    {
+     "type": "response_item",
+     "timestamp": "2026-06-03T09:01:00Z",
+     "payload": {
+      "type": "message",
+      "role": "user",
+      "content": [
+       {
+        "type": "input_text",
+        "text": "Fix it"
+       }
+      ]
+     }
+    },
+    {
+     "type": "event_msg",
+     "timestamp": "2026-06-03T09:02:00Z",
+     "payload": {
+      "type": "token_count",
+      "info": {
+       "total_token_usage": {
+        "total_tokens": 10,
+        "cached_input_tokens": 0
+       },
+       "last_token_usage": {
+        "input_tokens": 10,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 10
+       }
+      }
+     }
+    },
+    {
+     "type": "event_msg",
+     "timestamp": "2026-06-03T09:03:00Z",
+     "payload": {
+      "type": "token_count",
+      "info": {
+       "total_token_usage": {
+        "total_tokens": 10,
+        "cached_input_tokens": 0
+       },
+       "last_token_usage": {
+        "input_tokens": 10,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 10
+       }
+      }
+     }
+    },
+    {
+     "type": "event_msg",
+     "timestamp": "2026-06-03T09:04:00Z",
+     "payload": {
+      "type": "token_count",
+      "info": {
+       "total_token_usage": {
+        "total_tokens": 25,
+        "cached_input_tokens": 0
+       },
+       "last_token_usage": {
+        "input_tokens": 15,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 15
+       }
+      }
+     }
+    }
+   ]
+  ],
+  "expect": {
+   "prompts": 1,
+   "words": 2,
+   "tools": 0,
+   "tokens": 25,
+   "cached": 0,
+   "sessions": 1
+  }
  }
 ]

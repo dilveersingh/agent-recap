@@ -35,6 +35,9 @@ def _tasks(rec, base):
         for listing in (history, index)
         for r in objects(listing)
     }
+    delegated = {
+        ident(r.get("id")) for listing in (history, index) for r in objects(listing) if r.get("parentTaskId")
+    }
     for path in base.glob("*/ui_messages.json"):
         sid = path.parent.name
         fallback_model = None
@@ -54,10 +57,14 @@ def _tasks(rec, base):
                         models.update(re.findall(r"<model>([^<>]+)</model>", env))
             if len(models) == 1:
                 fallback_model = models.pop().strip()
-        for msg in entries:
+        for i, msg in enumerate(entries):
             what = msg.get("say") if msg.get("type") == "say" else msg.get("ask")
             text = msg.get("text")
             model = obj(msg.get("modelInfo")).get("modelId") or fallback_model
+            # Roo Code and older Kilo Code save the opening request as plain text.
+            asked = what in ("task", "user_feedback") or (i == 0 and what == "text" and rec.agent != "cline")
+            if i == 0 and sid in delegated:
+                asked = False  # Another task wrote this request.
             data = obj(decode(text)) if what in ("api_req_started", "tool", "use_mcp_server") else {}
             counts = None
             calls = []
@@ -76,7 +83,7 @@ def _tasks(rec, base):
                     sid,
                     projects.get(sid),
                     model,
-                    prompt=text if what in ("task", "user_feedback") else None,
+                    prompt=text if asked else None,
                     usage=counts,
                     cost=data.get("cost"),
                     calls=calls,

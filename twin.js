@@ -7,10 +7,12 @@ function scannerNotes(){
  if(+$('period').value===-1)panel.querySelector('.grid').insertAdjacentHTML('afterend','<h2>Working in parallel</h2><p>'+v.hours_together+' estimated hours together · '+v.agent_hours+' combined agent hours · '+v.peak_parallel_sessions+' sessions in your busiest ten minutes · '+v.projects+' detected projects</p>')
 }
 async function copyLocal(button,value){
- const label=button.textContent
+ // A second click must not save the feedback text as the label.
+ const label=button.dataset.label??=button.textContent
+ clearTimeout(button.reset)
  try{await navigator.clipboard.writeText(value);button.textContent='Copied ✓'}
  catch{const el=document.createElement('textarea');el.readOnly=true;el.value=value;button.after(el);el.select();button.textContent='Select and copy';el.onblur=()=>el.remove()}
- setTimeout(()=>button.textContent=label,2200)
+ button.reset=setTimeout(()=>{button.textContent=label;delete button.dataset.label},2200)
 }
 function twinProfile(stats){
  const bins=Array.from({length:6},(_,i)=>Math.round(100*stats.hours.slice(i*4,i*4+4).reduce((a,b)=>a+b,0)/stats.prompt))

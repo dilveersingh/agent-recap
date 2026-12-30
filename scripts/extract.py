@@ -33,8 +33,8 @@ def hour_label(h):
     return f"{h - 12} PM"
 
 
-def merge_intervals(timestamps, gap, tail):
-    """Build merged [start, end] intervals from sorted timestamps."""
+def merge_intervals(timestamps, gap, tail, limit=math.inf):
+    """Build merged [start, end] intervals from sorted timestamps, none ending after limit."""
     if not timestamps:
         return []
     ts = sorted(timestamps)
@@ -44,9 +44,9 @@ def merge_intervals(timestamps, gap, tail):
         if t - e <= gap:
             e = t
         else:
-            intervals.append((s, e + tail))
+            intervals.append((s, min(e + tail, limit)))
             s = e = t
-    intervals.append((s, e + tail))
+    intervals.append((s, min(e + tail, limit)))
     return intervals
 
 
@@ -300,7 +300,12 @@ def extract(year=2026, observe=None, selected=None):
     for agent_id, agent_name, fn in ADAPTERS:
         if selected and agent_id not in selected:
             continue
-        ev, pr, tr, tl = fn(y0, y1)
+        try:
+            ev, pr, tr, tl = fn(y0, y1)
+        except Exception as exc:
+            # One unreadable history must not cost the user the other agents.
+            print(f"Skipped {agent_name}: its history could not be read ({type(exc).__name__}).")
+            continue
         if observe:
             observe(agent_name, ev, pr, tr, tl)
         if ev or pr or tr:
@@ -326,9 +331,9 @@ def extract(year=2026, observe=None, selected=None):
     # 1. Sitting hours (unified user wall-clock time across all agents)
     prompt_ts = [p[0] for p in all_prompts]
     if prompt_ts:
-        sitting_intervals = merge_intervals(prompt_ts, PRESENCE_GAP, TAIL_SITTING)
+        sitting_intervals = merge_intervals(prompt_ts, PRESENCE_GAP, TAIL_SITTING, y1)
     else:
-        sitting_intervals = merge_intervals([e[0] for e in all_events], IDLE_GAP, TAIL_AGENT)
+        sitting_intervals = merge_intervals([e[0] for e in all_events], IDLE_GAP, TAIL_AGENT, y1)
     hours_together = total_interval_sec(sitting_intervals) / 3600.0
 
     # Daily & hourly sitting distribution
@@ -401,7 +406,7 @@ def extract(year=2026, observe=None, selected=None):
     total_agent_hours = 0.0
     for sid, ts_list in sess_events.items():
         aid = sess_agent[sid]
-        ivs = merge_intervals(ts_list, IDLE_GAP, TAIL_AGENT)
+        ivs = merge_intervals(ts_list, IDLE_GAP, TAIL_AGENT, y1)
         dur_h = total_interval_sec(ivs) / 3600.0
         total_agent_hours += dur_h
         agent_hours_by_id[aid] += dur_h
